@@ -5,7 +5,7 @@ Behaviour approved by Todor on 2026-12-27; accepted for host implementation the 
 ## 1. Acceptance
 
 - [x] 1.1 Todor accepts the proposal, specs and tasks for implementation. **Accepted 2026-12-27:** Todor answered "ok" to "Do you want to accept the change for implementation (task 1.1)?". This authorizes host implementation (sections 2-5) only; deploy (6) and every physical run (7) still need his go. `rtk npm run spec:check` passes.
-- [ ] 1.2 Write an ADR (next number after 0017) recording the hybrid transport: WebRTC data channels for control, MJPEG over HTTPS for video, Tailscale-only access.
+- [x] 1.2 Write an ADR (next number after 0017) recording the hybrid transport: WebRTC data channels for control, MJPEG over HTTPS for video, Tailscale-only access.
 
 ## 2. Relay core (host, no network)
 

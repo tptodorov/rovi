@@ -40,6 +40,8 @@ pkgs.mkShell {
     pkgs.iw
     pkgs.probe-rs-tools
     (pkgs.python3.withPackages (p: [
+      p.aiohttp
+      p.aiortc
       p.bleak
       p.matplotlib
       p.opencv4
