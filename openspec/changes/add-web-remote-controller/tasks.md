@@ -16,7 +16,7 @@ Behaviour approved by Todor on 2026-12-27; accepted for host implementation the 
 
 - [x] 3.1 Add the HTTPS app and SDP signalling with `aiohttp`/`aiortc`, the `ctl` and `cmd` channels (D2), and input validation and rate limit. Check: an `aiortc` client loopback test covers lost and invalid setpoints.
 - [x] 3.2 Add the access check (D5) with the allow-list and localhost-only listener. Check: tests with allowed, other and missing login headers.
-- [ ] 3.3 Build the static page (D6): connect, hold-to-drive buttons and keyboard, arm, stop, mode, status, round-trip and frame-age readouts. Check: Chromium tests with a fake relay, as `apps/iphone` does.
+- [x] 3.3 Build the static page (D6): connect, hold-to-drive buttons and keyboard, arm, stop, mode, status, round-trip and frame-age readouts. Check: Chromium tests with a fake relay, as `apps/iphone` does.
 
 ## 4. Video (host)
 

@@ -1,0 +1,125 @@
+import { test, expect } from '@playwright/test';
+
+// A fake RTCPeerConnection records what the page sends and lets the test push relay messages.
+const FAKE = () => {
+  const sent = { ctl: [], cmd: [] }, channels = {};
+  class Channel {
+    constructor(label) { this.label = label; this.readyState = 'connecting'; channels[label] = this; }
+    send(data) { sent[this.label].push(JSON.parse(data)); }
+    close() { this.readyState = 'closed'; this.onclose?.(); }
+    open() { this.readyState = 'open'; this.onopen?.(); }
+    push(msg) { this.onmessage?.({ data: JSON.stringify(msg) }); }
+  }
+  window.RTCPeerConnection = class {
+    constructor() { this.connectionState = 'new'; }
+    createDataChannel(label) { return new Channel(label); }
+    async createOffer() { return { type: 'offer', sdp: 'fake' }; }
+    async setLocalDescription() {}
+    async setRemoteDescription() { setTimeout(() => { this.connectionState = 'connected'; this.onconnectionstatechange?.(); Object.values(channels).forEach(c => c.open()); }, 0); }
+    get localDescription() { return { type: 'offer', sdp: 'fake' }; }
+    close() {}
+    async getStats() { return new Map(); }
+  };
+  window.fake = { sent, channels };
+};
+
+async function open(page) {
+  await page.addInitScript(FAKE);
+  await page.route('**/offer', route => route.fulfill({ json: { type: 'answer', sdp: 'fake' } }));
+  await page.route('**/video', route => route.fulfill({ status: 204 }));
+  await page.goto('/');
+  await page.locator('#connect').click();
+  await expect(page.locator('body')).toHaveAttribute('data-phase', 'connected');
+}
+const status = (page, extra = {}) => page.evaluate(m => fake.channels.cmd.push({ t: 'status', state: 'disarmed', rtt_ms: 12,
+  rejected: 0, video_age_ms: 40, car: null, path: null, ...m }), extra);
+
+test('hold sends about 20 Hz while pressed and stops on release', async ({ page }) => {
+  await open(page);
+  const fwd = page.locator('#forward');
+  const box = await fwd.boundingBox();
+  await page.mouse.move(box.x + 5, box.y + 5); await page.mouse.down();
+  await page.waitForTimeout(1000);
+  const during = await page.evaluate(() => fake.sent.ctl.filter(m => m.vx === 1).length);
+  expect(during).toBeGreaterThan(14); expect(during).toBeLessThan(26);
+  await page.mouse.up();
+  const after = await page.evaluate(() => fake.sent.ctl.length);
+  await page.waitForTimeout(400);
+  const last = await page.evaluate(() => fake.sent.ctl.at(-1));
+  expect(last).toMatchObject({ vx: 0, vy: 0, wz: 0 });
+  expect(await page.evaluate(() => fake.sent.ctl.length)).toBeLessThanOrEqual(after + 1);
+  const seqs = await page.evaluate(() => fake.sent.ctl.map(m => m.seq));
+  expect(seqs).toEqual([...seqs].sort((a, b) => a - b)); expect(new Set(seqs).size).toBe(seqs.length);
+});
+
+test('hidden tab stops sending', async ({ page }) => {
+  await open(page);
+  const box = await page.locator('#forward').boundingBox();
+  await page.mouse.move(box.x + 5, box.y + 5); await page.mouse.down();
+  await page.waitForTimeout(300);
+  await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange')); });
+  const n = await page.evaluate(() => fake.sent.ctl.length);
+  await page.waitForTimeout(400);
+  expect(await page.evaluate(() => fake.sent.ctl.length)).toBeLessThanOrEqual(n + 1);
+  expect(await page.evaluate(() => fake.sent.ctl.at(-1))).toMatchObject({ vx: 0, vy: 0, wz: 0 });
+});
+
+test('arm button sends arm on cmd channel', async ({ page }) => {
+  await open(page); await status(page);
+  await page.locator('#arm').click();
+  expect(await page.evaluate(() => fake.sent.cmd.filter(m => m.t === 'arm').length)).toBe(1);
+});
+
+test('stop button is always enabled and sends stop', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('#stop')).toBeEnabled();
+  await page.locator('#stop').click();
+  expect(await page.evaluate(() => fake.sent.cmd.some(m => m.t === 'stop'))).toBe(true);
+  await page.evaluate(() => fake.channels.cmd.close());
+  await expect(page.locator('#stop')).toBeEnabled();
+});
+
+test('no-video badge when frame age is over 1 s', async ({ page }) => {
+  await open(page);
+  await status(page, { video_age_ms: 200 });
+  await expect(page.locator('#no-video')).toBeHidden();
+  await status(page, { video_age_ms: 1500 });
+  await expect(page.locator('#no-video')).toBeVisible();
+  await status(page, { video_age_ms: null });
+  await expect(page.locator('#no-video')).toBeVisible();
+});
+
+test('shows rtt and labels last reported when disconnected', async ({ page }) => {
+  await open(page); await status(page, { rtt_ms: 37 });
+  await expect(page.locator('#rtt')).toContainText('37');
+  await expect(page.locator('#label')).toBeHidden();
+  await page.evaluate(() => fake.channels.cmd.close());
+  await expect(page.locator('body')).toHaveAttribute('data-phase', 'disconnected');
+  await expect(page.locator('#label')).toBeVisible();
+  await expect(page.locator('#rtt')).toContainText('37');
+});
+
+test('mode buttons are disabled while armed', async ({ page }) => {
+  await open(page); await status(page);
+  await expect(page.locator('#mode-home')).toBeEnabled();
+  await page.evaluate(() => fake.channels.cmd.push({ t: 'state', state: 'armed' }));
+  await expect(page.locator('#mode-home')).toBeDisabled();
+  await expect(page.locator('#mode-car')).toBeDisabled();
+  await page.locator('#stop').click();
+  await page.evaluate(() => fake.channels.cmd.push({ t: 'state', state: 'disarmed', reason: 'stop' }));
+  await expect(page.locator('#mode-home')).toBeEnabled();
+});
+
+test('refusal is shown to the operator', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => fake.channels.cmd.push({ t: 'refused', cmd: 'arm', reason: 'no-video' }));
+  await expect(page.locator('#message')).toContainText('no-video');
+});
+
+test('no third-party scripts', async ({ page }) => {
+  await page.goto('/');
+  const srcs = await page.$$eval('script[src]', s => s.map(e => e.getAttribute('src')));
+  for (const src of srcs) expect(new URL(src, page.url()).origin).toBe(new URL(page.url()).origin);
+  expect(await page.$$eval('link[href^="http"], img[src^="http"]', e => e.length)).toBe(0);
+});
