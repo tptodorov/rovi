@@ -68,7 +68,7 @@ class CarLink:
                 self.rtt_ms = now - self._echo_sent
             elif event[0] == "status":
                 self.status = event[1]
-                notes += self.machine.on_car_status(now, event[1])
+                notes += self.apply(now, self.machine.on_car_status(now, event[1]))
 
     def step(self, now):
         """One 50 ms tick: read the socket, keep echo going, run the machine, send. Returns notifications."""
@@ -84,9 +84,9 @@ class CarLink:
             return notes
         except LinkError as exc:
             reason = "owner-lost" if "took the car" in str(exc) else "busy" if "busy" in str(exc) else "link"
-            return [a[1] for a in self._lost(now, reason)]
+            return self.apply(now, self._lost(now, reason))
         except ClientError:
-            return [a[1] for a in self._lost(now, "incompatible")]
+            return self.apply(now, self._lost(now, "incompatible"))
 
     def cleanup(self, now):
         """Zero, STOP and BYE: the machine says what to send when the session closes."""

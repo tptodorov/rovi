@@ -1,0 +1,215 @@
+"""The relay's HTTPS app: access check, WebRTC signalling and data channels, video, page assets."""
+import asyncio
+import json
+import logging
+import pathlib
+from dataclasses import dataclass, field
+
+from aiohttp import web
+from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
+
+from apps.relay.video import pull, stream_to
+
+LOG = logging.getLogger("relay")
+LOCAL_HOSTS = ("127.0.0.1", "::1", "localhost")
+TICK_S = 0.05
+STATUS_EVERY_MS = 1000
+STATIC = pathlib.Path(__file__).resolve().parents[1] / "web"
+
+
+@dataclass(frozen=True)
+class Config:
+    allow: frozenset
+    car: tuple
+    camera_url: str
+    fraction: float = 0.5
+    host: str = "127.0.0.1"
+    port: int = 8080
+    static_dir: pathlib.Path = field(default=STATIC)
+
+    @classmethod
+    def from_env(cls, env):
+        allow = frozenset(x.strip() for x in env.get("ROVI_RELAY_ALLOW", "").split(",") if x.strip())
+        if not allow:
+            raise ValueError("ROVI_RELAY_ALLOW must list at least one Tailscale login")
+        host, _, port = env["ROVI_CAR"].rpartition(":")
+        return cls(allow=allow, car=(host, int(port)), camera_url=env.get("ROVI_CAMERA", ""),
+                   fraction=float(env.get("ROVI_RELAY_FRACTION", "0.5")), port=int(env.get("ROVI_RELAY_PORT", "8080")))
+
+    def __post_init__(self):
+        # Identity comes from a header only a local reverse proxy (tailscale serve) can set.
+        if self.host not in LOCAL_HOSTS:
+            raise ValueError(f"the relay must listen on localhost only, not {self.host!r}")
+
+
+class WebSession:
+    def __init__(self, pc):
+        self.pc, self.ctl, self.cmd, self.opened = pc, None, None, False
+
+
+class Relay:
+    def __init__(self, cfg, machine, car, store, clock):
+        self.cfg, self.machine, self.car, self.store, self.clock = cfg, machine, car, store, clock
+        self.session = None
+        self._status_at = 0
+
+    # --- session ---
+    def attach(self, sess, ch):
+        if ch.label == "ctl":
+            if ch.ordered or ch.maxRetransmits != 0:
+                asyncio.ensure_future(self.end(sess, "bad-channel"))
+                return
+            sess.ctl = ch
+            ch.on("message", lambda m: self.on_ctl(sess, m))
+        elif ch.label == "cmd":
+            if not ch.ordered or ch.maxRetransmits is not None or ch.maxPacketLifeTime is not None:
+                asyncio.ensure_future(self.end(sess, "bad-channel"))
+                return
+            sess.cmd = ch
+            ch.on("message", lambda m: self.on_cmd(sess, m))
+        else:
+            return
+        ch.on("close", lambda: asyncio.ensure_future(self.end(sess, "channel-closed")))
+        ch.on("open", lambda: self.maybe_open(sess))
+        self.maybe_open(sess)
+
+    def maybe_open(self, sess):
+        if (self.session is sess and not sess.opened and sess.ctl and sess.cmd
+                and sess.ctl.readyState == "open" and sess.cmd.readyState == "open"):
+            sess.opened = True
+            now = self.clock()
+            self.machine.on_open(now)
+            self.car.claim(now)
+
+    async def end(self, sess, reason="closed"):
+        if self.session is not sess:
+            return
+        self.session = None
+        if sess.opened:
+            self.car.cleanup(self.clock())  # zero, STOP, BYE
+        LOG.info("session ended: %s", reason)
+        await sess.pc.close()
+
+    # --- messages ---
+    def send(self, sess, obj):
+        if sess and sess.cmd is not None and sess.cmd.readyState == "open":
+            sess.cmd.send(json.dumps(obj))
+
+    def on_ctl(self, sess, raw):
+        if self.session is not sess or not sess.opened:
+            return
+        try:
+            msg = json.loads(raw)
+        except (TypeError, ValueError):
+            msg = None
+        self.machine.on_setpoint(self.clock(), msg)
+
+    def on_cmd(self, sess, raw):
+        if self.session is not sess or not sess.opened:
+            return  # control needs both channels open
+        try:
+            msg = json.loads(raw)
+        except (TypeError, ValueError):
+            return
+        if not isinstance(msg, dict):
+            return
+        now = self.clock()
+        if msg.get("t") == "ping":
+            self.send(sess, {"t": "pong", "id": msg.get("id")})
+            return
+        for note in self.car.apply(now, self.machine.on_command(now, msg)):
+            self.send(sess, note)
+
+    def status(self):
+        now = self.clock()
+        car = self.car.status
+        return {"t": "status", "state": self.machine.state, "rtt_ms": self.car.rtt_ms, "rejected": self.machine.rejected,
+                "video_age_ms": None if self.store.latest is None else now - self.store.latest[0],
+                "car": None if car is None else {"state": car.state, "reason": car.reason, "error": car.error},
+                "path": None}
+
+    async def ticker(self):
+        while True:
+            await asyncio.sleep(TICK_S)
+            try:
+                now = self.clock()
+                notes = self.car.step(now)
+                sess = self.session
+                for note in notes:
+                    self.send(sess, note)
+                if sess and any(n.get("t") == "ended" for n in notes):
+                    await self.end(sess, "car-lost")
+                elif sess and sess.opened and now - self._status_at >= STATUS_EVERY_MS:
+                    self._status_at = now
+                    self.send(sess, self.status())
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                LOG.exception("tick failed")
+
+
+def make_app(cfg, machine, car, store, clock):
+    relay = Relay(cfg, machine, car, store, clock)
+
+    @web.middleware
+    async def access(request, handler):
+        if request.headers.get("Tailscale-User-Login") not in cfg.allow:
+            return web.json_response({"error": "forbidden"}, status=403)
+        return await handler(request)
+
+    async def offer(request):
+        if relay.session is not None:
+            return web.json_response({"error": "busy"}, status=409)
+        body = await request.json()
+        pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+        sess = relay.session = WebSession(pc)
+        pc.on("datachannel", lambda ch: relay.attach(sess, ch))
+
+        @pc.on("connectionstatechange")
+        async def _():
+            if pc.connectionState in ("failed", "closed"):
+                await relay.end(sess, pc.connectionState)
+        try:
+            await pc.setRemoteDescription(RTCSessionDescription(sdp=body["sdp"], type=body["type"]))
+            await pc.setLocalDescription(await pc.createAnswer())
+        except Exception:
+            await relay.end(sess, "bad-offer")
+            return web.json_response({"error": "bad offer"}, status=400)
+        return web.json_response({"sdp": pc.localDescription.sdp, "type": pc.localDescription.type})
+
+    async def index(request):
+        page = cfg.static_dir / "index.html"
+        return web.FileResponse(page) if page.exists() else web.Response(status=404)
+
+    async def video(request):
+        return await stream_to(request, store, clock)
+
+    async def status(request):
+        return web.json_response(relay.status())
+
+    async def start(app):
+        app["ticker"] = asyncio.create_task(relay.ticker())
+        app["stop"] = asyncio.Event()
+        if cfg.camera_url:
+            app["puller"] = asyncio.create_task(pull(cfg.camera_url, store, clock, machine.on_video, app["stop"]))
+
+    async def stop(app):
+        app["stop"].set()
+        for name in ("ticker", "puller"):
+            if name in app:
+                app[name].cancel()
+                await asyncio.gather(app[name], return_exceptions=True)
+        if relay.session:
+            await relay.end(relay.session, "shutdown")
+
+    app = web.Application(middlewares=[access])
+    app["relay"] = relay
+    app.router.add_get("/", index)
+    app.router.add_get("/status", status)
+    app.router.add_get("/video", video)
+    app.router.add_post("/offer", offer)
+    if cfg.static_dir.exists():
+        app.router.add_static("/web", cfg.static_dir)
+    app.on_startup.append(start)
+    app.on_cleanup.append(stop)
+    return app

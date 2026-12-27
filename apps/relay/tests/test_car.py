@@ -73,6 +73,17 @@ class CarLinkTests(unittest.TestCase):
         limit = rp.capabilities_decode(CAPS)["max_vx"]
         self.assertAlmostEqual(rp.setpoint_decode(sps[0][3])["vx"], 0.5 * limit, places=5)
 
+    def test_step_returns_only_page_notifications_as_dicts(self):
+        t = self.claimed()
+        self.machine.on_video(t)
+        self.link.step(t + 50)
+        self.link.apply(t + 60, self.machine.on_command(t + 60, {"t": "arm"}))
+        arm = [f for f in self.sock.sent if f[0] == ARM][0]
+        self.sock.inbox.append(frame(STATUS, 42, arm[2], b"\x02\x00\x00"))
+        notes = self.link.step(t + 100)
+        self.assertTrue(all(isinstance(n, dict) for n in notes), notes)
+        self.assertIn({"t": "state", "state": "armed"}, notes)
+
     def test_echo_every_250ms_and_reply_timeout_500ms_ends_session(self):
         t = self.claimed()
         for now in range(t + 50, t + 251, 50):
