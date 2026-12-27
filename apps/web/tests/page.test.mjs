@@ -123,3 +123,14 @@ test('no third-party scripts', async ({ page }) => {
   for (const src of srcs) expect(new URL(src, page.url()).origin).toBe(new URL(page.url()).origin);
   expect(await page.$$eval('link[href^="http"], img[src^="http"]', e => e.length)).toBe(0);
 });
+
+test('holding backward after a forward tap never drives forward', async ({ page }) => {
+  await open(page);
+  const press = async id => { const b = await page.locator(id).boundingBox(); await page.mouse.move(b.x + 5, b.y + 5); await page.mouse.down(); };
+  await press('#forward'); await page.waitForTimeout(150); await page.mouse.up();
+  await page.evaluate(() => { fake.sent.ctl.length = 0; });
+  await press('#backward'); await page.waitForTimeout(600); await page.mouse.up();
+  const sent = await page.evaluate(() => fake.sent.ctl);
+  expect(sent.filter(m => m.vx > 0)).toEqual([]);
+  expect(sent.some(m => m.vx === -1)).toBe(true);
+});

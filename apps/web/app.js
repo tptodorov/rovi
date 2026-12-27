@@ -4,6 +4,7 @@ const $ = id => document.getElementById(id);
 const VIDEO_GATE_MS = 1000;
 let pc = null, ctl = null, cmd = null, seq = 0, last = null, armed = false, pingId = 0;
 const down = new Set();
+let held = null;  // the one button currently driving
 
 const phase = p => { document.body.dataset.phase = p; refresh(); };
 const say = text => { $('message').textContent = text; };
@@ -38,7 +39,7 @@ function onCmd(event) {
 }
 
 function teardown() {
-  hold.release(); down.clear(); armed = false;
+  hold.release(); down.clear(); held = null; armed = false;
   try { pc?.close(); } catch {}
   pc = ctl = cmd = null;
   $('video').removeAttribute('src');
@@ -81,21 +82,20 @@ for (const button of document.querySelectorAll('.pad button')) {
   button.addEventListener('pointerdown', e => {
     if (document.body.dataset.phase !== 'connected') return;
     button.setPointerCapture?.(e.pointerId);
-    down.add(e.pointerId); button.dataset.id = e.pointerId;
-    if (down.size === 1) hold.press(vectorOf(button)); else { hold.release(); }
+    down.add(e.pointerId);
+    if (down.size === 1) { held = button; hold.press(vectorOf(button)); } else { held = null; hold.release(); }
   });
-  const up = e => { down.delete(e.pointerId); hold.release(); };
+  const up = e => { down.delete(e.pointerId); held = null; hold.release(); };
   button.addEventListener('pointerup', up);
   button.addEventListener('pointercancel', up);
   button.addEventListener('lostpointercapture', up);
 }
 // Renew only while a tracked pointer is still down; a lost pointer lets the hold lapse.
 setInterval(() => {
-  const held = document.querySelector('.pad button[data-id]');
   if (down.size === 1 && held && hold.active) hold.press(vectorOf(held));
 }, 100);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { down.clear(); hold.hide(); } });
-window.addEventListener('blur', () => { down.clear(); hold.hide(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { down.clear(); held = null; hold.hide(); } });
+window.addEventListener('blur', () => { down.clear(); held = null; hold.hide(); });
 
 $('connect').addEventListener('click', connect);
 $('arm').addEventListener('click', () => sendCmd({ t: 'arm' }));
