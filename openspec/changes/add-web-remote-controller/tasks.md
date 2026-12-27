@@ -10,7 +10,7 @@ Behaviour approved by Todor on 2026-12-27; accepted for host implementation the 
 ## 2. Relay core (host, no network)
 
 - [x] 2.1 Add the pure state machine (D3) test-first: every scenario of Single operator session, Hold-to-drive expiry, Remote speed limit, Explicit arm and stop, Video age gate and Network mode commands, with a fake clock. Check: tests fail before the code and pass after.
-- [ ] 2.2 Add the UDP session driver on the teleop protocol code against `apps/simcar`: claim, setpoints at 50 ms, echo, STOP/BYE, BUSY and takeover, and relay-process kill leaves the car to its lease. Check: the sim-car scenarios pass.
+- [x] 2.2 Add the UDP session driver on the teleop protocol code against `apps/simcar`: claim, setpoints at 50 ms, echo, STOP/BYE, BUSY and takeover, and relay-process kill leaves the car to its lease. Check: the sim-car scenarios pass.
 
 ## 3. Transport and page (host)
 

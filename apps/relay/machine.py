@@ -39,6 +39,10 @@ class Machine:
             return "idle"
         return "armed" if self._armed else "disarmed"
 
+    @property
+    def caps(self):
+        return self._caps
+
     def _clock(self, now):
         self._now = max(self._now, now)  # a clock that steps back never extends a deadline
         return self._now
