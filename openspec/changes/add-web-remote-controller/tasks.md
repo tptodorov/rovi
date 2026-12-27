@@ -21,11 +21,11 @@ Behaviour approved by Todor on 2026-12-27; accepted for host implementation the 
 ## 4. Video (host)
 
 - [x] 4.1 Add the MJPEG upstream task, single-slot fan-out and `/video`, with reconnect. Check: a fake MJPEG server test covers slow viewer, bounded memory, drop and reconnect.
-- [ ] 4.2 Wire the video age gate into the state machine. Check: a stalled fake camera stops and disarms a sim-car session.
+- [x] 4.2 Wire the video age gate into the state machine. Check: a stalled fake camera stops and disarms a sim-car session.
 
 ## 5. Integration (host)
 
-- [ ] 5.1 Run browser page, relay, sim car and fake camera together and record round-trip and frame-age readouts. Check: output saved under `apps/relay/evidence/`.
+- [x] 5.1 Run browser page, relay, sim car and fake camera together and record round-trip and frame-age readouts. Check: output saved under `apps/relay/evidence/`.
 
 ## 6. Deployment (needs Todor's go)
 

@@ -29,6 +29,7 @@ class Config:
     host: str = "127.0.0.1"
     port: int = 8080
     static_dir: pathlib.Path = field(default=STATIC)
+    silence_ms: int = 3000  # a page that says nothing (no setpoint, no ping) this long is gone
 
     @classmethod
     def from_env(cls, env):
@@ -47,7 +48,7 @@ class Config:
 
 class WebSession:
     def __init__(self, pc):
-        self.pc, self.ctl, self.cmd, self.opened = pc, None, None, False
+        self.pc, self.ctl, self.cmd, self.opened, self.heard = pc, None, None, False, 0
 
 
 class Relay:
@@ -81,6 +82,7 @@ class Relay:
                 and sess.ctl.readyState == "open" and sess.cmd.readyState == "open"):
             sess.opened = True
             now = self.clock()
+            sess.heard = now
             self.machine.on_open(now)
             self.car.claim(now)
 
@@ -105,11 +107,13 @@ class Relay:
             msg = json.loads(raw)
         except (TypeError, ValueError):
             msg = None
-        self.machine.on_setpoint(self.clock(), msg)
+        sess.heard = self.clock()
+        self.machine.on_setpoint(sess.heard, msg)
 
     def on_cmd(self, sess, raw):
         if self.session is not sess or not sess.opened:
             return  # control needs both channels open
+        sess.heard = self.clock()
         try:
             msg = json.loads(raw)
         except (TypeError, ValueError):
@@ -140,7 +144,9 @@ class Relay:
                 sess = self.session
                 for note in notes:
                     self.send(sess, note)
-                if sess and any(n.get("t") == "ended" for n in notes):
+                if sess and sess.opened and now - sess.heard > self.cfg.silence_ms:
+                    await self.end(sess, "silent")
+                elif sess and any(n.get("t") == "ended" for n in notes):
                     await self.end(sess, "car-lost")
                 elif sess and sess.opened and now - self._status_at >= STATUS_EVERY_MS:
                     self._status_at = now

@@ -60,7 +60,7 @@ Motion SHALL last only while setpoints keep arriving. The relay SHALL send the c
 
 #### Scenario: Page closed
 
-- **WHEN** the browser tab closes or the control channel drops
+- **WHEN** the browser tab closes or the control channel drops, or the page is silent (no setpoint or ping) for 3 s
 - **THEN** the relay sends zero, STOP and BYE to the car within 500 ms
 
 ### Requirement: Remote speed limit

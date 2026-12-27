@@ -1,0 +1,52 @@
+# Web remote relay
+
+Lets an allowed person drive Rovi from a browser anywhere on the tailnet, with video.
+Design: [ADR-0018](../../docs/adr/0018-web-remote-transport.md); requirements:
+[`openspec/changes/add-web-remote-controller`](../../openspec/changes/add-web-remote-controller/).
+
+```
+browser (apps/web) ──WebRTC data channels ctl+cmd──▶ relay ──UDP, existing car API──▶ car
+        ◀────────── MJPEG over HTTPS (/video) ───────┘  ◀── MJPEG pull ── camera board
+```
+
+The relay is an ordinary UDP controller to the car: no firmware change. It listens on
+localhost only, behind `tailscale serve`, which adds the `Tailscale-User-Login` header.
+
+## Run
+
+```sh
+ROVI_RELAY_ALLOW=you@example.com ROVI_CAR=192.168.1.50:7777 \
+ROVI_CAMERA=http://192.168.1.103:81/stream nix-shell --run 'python3 -m apps.relay'
+tailscale serve --bg --https=443 http://127.0.0.1:8080
+```
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `ROVI_RELAY_ALLOW` | Comma-separated Tailscale logins; required, non-empty | – |
+| `ROVI_CAR` | `host:port` of the car's UDP API | – |
+| `ROVI_CAMERA` | Camera MJPEG URL | – |
+| `ROVI_RELAY_FRACTION` | Remote speed fraction of the car's limits | `0.5` |
+| `ROVI_RELAY_PORT` | Localhost port | `8080` |
+
+## Safety
+
+* Every route needs an allowed login; the relay refuses to bind anywhere but localhost.
+* One operator session; a second is refused as busy.
+* Hold-to-drive: zero motion 250 ms after the last setpoint; STOP and BYE when the channel
+  closes or the page is silent for 3 s (the page pings every second).
+* ARM needs fresh video (< 1 s), a zero input and a disarmed car; stale video disarms.
+* Setpoints over 100/s are dropped and counted; the page shows the counter.
+* A dead relay leaves the car to its lease (≤ lease + 50 ms).
+
+## Tests
+
+```sh
+nix-shell --run 'python3 -m unittest discover -s apps/relay/tests -t .'      # unit + aiortc
+(cd apps/simcar && cargo build --locked)
+ROVI_SIMCAR=1 nix-shell --run 'python3 -m unittest apps.relay.tests.test_simcar apps.relay.tests.test_integration'
+(cd apps/web && ROVI_CHROMIUM=$(which chromium) npx playwright test)       # page; needs apps/web/node_modules
+```
+
+Host evidence: [evidence/2026-12-27-host-run.md](evidence/2026-12-27-host-run.md). Not yet
+measured: blackbox deploy, tailnet latency (targets: control RTT p95 < 150 ms, video
+glass-to-glass < 500 ms), DERP fallback, motors on the moving car.

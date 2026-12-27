@@ -1,4 +1,5 @@
 import asyncio
+import dataclasses
 import pathlib
 import json
 import time
@@ -88,7 +89,7 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.sock, self.machine, self.store = FakeCarSock(), Machine(), VideoStore()
         self.link = CarLink(PEER, self.machine, self.sock, lambda *_: None)
-        self.cfg = Config(allow=frozenset({"me"}), car=PEER, camera_url="")
+        self.cfg = Config(allow=frozenset({"me"}), car=PEER, camera_url="", silence_ms=60000)  # test clients never ping
         self.app = make_app(self.cfg, self.machine, self.link, self.store, clock)
         self.server = TestServer(self.app)
         await self.server.start_server()
@@ -208,6 +209,14 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         await c.close()
         self.assertTrue(await until(lambda: STOP in self.sock.kinds() and BYE in self.sock.kinds(), 0.5))
         self.assertLess(time.monotonic() - t0, 0.5)
+        self.assertIsNone(self.relay.session)
+
+    async def test_silent_page_is_ended_with_stop_and_bye(self):
+        # A closed tab may never deliver a channel-close; silence is the backstop.
+        self.relay.cfg = dataclasses.replace(self.relay.cfg, silence_ms=400)
+        await self.armed_client()
+        self.sock.sent.clear()
+        self.assertTrue(await until(lambda: STOP in self.sock.kinds() and BYE in self.sock.kinds(), 1.5))
         self.assertIsNone(self.relay.session)
 
     async def test_status_includes_rejected_counter_and_rtt(self):

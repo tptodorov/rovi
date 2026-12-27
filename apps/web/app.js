@@ -102,5 +102,6 @@ $('arm').addEventListener('click', () => sendCmd({ t: 'arm' }));
 $('stop').addEventListener('click', () => { hold.release(); sendCmd({ t: 'stop' }); });
 $('mode-home').addEventListener('click', () => sendCmd({ t: 'mode', mode: 'home' }));
 $('mode-car').addEventListener('click', () => sendCmd({ t: 'mode', mode: 'car' }));
-setInterval(() => sendCmd({ t: 'ping', id: ++pingId }), 2000);
+setInterval(() => sendCmd({ t: 'ping', id: ++pingId }), 1000);  // also the relay's liveness signal
+window.addEventListener('pagehide', () => { hold.release(); try { pc?.close(); } catch {} });
 refresh();
