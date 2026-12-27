@@ -17,6 +17,9 @@ STATUS_EVERY_MS = 1000
 STATIC = pathlib.Path(__file__).resolve().parents[1] / "web"
 
 
+PAGE_FILES = ("app.js", "hold.js", "style.css")
+
+
 @dataclass(frozen=True)
 class Config:
     allow: frozenset
@@ -208,8 +211,8 @@ def make_app(cfg, machine, car, store, clock):
     app.router.add_get("/status", status)
     app.router.add_get("/video", video)
     app.router.add_post("/offer", offer)
-    if cfg.static_dir.exists():
-        app.router.add_static("/web", cfg.static_dir)
+    for name in PAGE_FILES:  # only the page's own files; tests and node_modules stay unpublished
+        app.router.add_get("/" + name, lambda request, name=name: web.FileResponse(cfg.static_dir / name))
     app.on_startup.append(start)
     app.on_cleanup.append(stop)
     return app

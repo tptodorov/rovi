@@ -1,4 +1,5 @@
 import asyncio
+import pathlib
 import json
 import time
 import unittest
@@ -134,6 +135,16 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         c = await self.client(login="intruder")
         self.assertEqual(c.status, 403)
         self.assertEqual(self.sock.sent, [])
+
+    async def test_page_assets_are_served_where_the_page_links_them(self):
+        page_dir = pathlib.Path(__file__).resolve().parents[2] / "web"
+        async with aiohttp.ClientSession() as s:
+            for name in ("app.js", "hold.js", "style.css"):
+                r = await s.get(self.server.make_url("/" + name), headers={"Tailscale-User-Login": "me"})
+                self.assertEqual(r.status, 200, name)
+                self.assertEqual(await r.read(), (page_dir / name).read_bytes(), name)
+            r = await s.get(self.server.make_url("/tests/server.mjs"), headers={"Tailscale-User-Login": "me"})
+            self.assertEqual(r.status, 404)  # tests and node_modules are not published
 
     def test_config_refuses_non_localhost_bind(self):
         with self.assertRaises(ValueError):
