@@ -211,6 +211,20 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertLess(time.monotonic() - t0, 0.5)
         self.assertIsNone(self.relay.session)
 
+    async def test_abandoned_offer_does_not_hold_the_session_slot(self):
+        self.relay.cfg = dataclasses.replace(self.relay.cfg, open_ms=300)
+        pc = RTCPeerConnection()
+        pc.createDataChannel("ctl", ordered=False, maxRetransmits=0)
+        pc.createDataChannel("cmd")
+        await pc.setLocalDescription(await pc.createOffer())
+        async with aiohttp.ClientSession(headers={"Tailscale-User-Login": "me"}) as s:
+            r = await s.post(self.server.make_url("/offer"), json={"sdp": pc.localDescription.sdp, "type": "offer"})
+            self.assertEqual(r.status, 200)  # the answer is never applied: channels never open
+        self.assertTrue(await until(lambda: self.relay.session is None, 1.5))
+        await pc.close()
+        c = await self.client()
+        self.assertEqual(c.status, 200)
+
     async def test_silent_page_is_ended_with_stop_and_bye(self):
         # A closed tab may never deliver a channel-close; silence is the backstop.
         self.relay.cfg = dataclasses.replace(self.relay.cfg, silence_ms=400)

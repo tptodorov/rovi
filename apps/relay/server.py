@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 import pathlib
+import time
 from dataclasses import dataclass, field
 
 from aiohttp import web
@@ -29,6 +30,7 @@ class Config:
     host: str = "127.0.0.1"
     port: int = 8080
     static_dir: pathlib.Path = field(default=STATIC)
+    open_ms: int = 10000  # an offer whose channels never open frees the session slot after this
     silence_ms: int = 3000  # a page that says nothing (no setpoint, no ping) this long is gone
 
     @classmethod
@@ -49,6 +51,7 @@ class Config:
 class WebSession:
     def __init__(self, pc):
         self.pc, self.ctl, self.cmd, self.opened, self.heard = pc, None, None, False, 0
+        self.created = time.monotonic_ns() // 1_000_000
 
 
 class Relay:
@@ -144,7 +147,9 @@ class Relay:
                 sess = self.session
                 for note in notes:
                     self.send(sess, note)
-                if sess and sess.opened and now - sess.heard > self.cfg.silence_ms:
+                if sess and not sess.opened and time.monotonic_ns() // 1_000_000 - sess.created > self.cfg.open_ms:
+                    await self.end(sess, "never-opened")
+                elif sess and sess.opened and now - sess.heard > self.cfg.silence_ms:
                     await self.end(sess, "silent")
                 elif sess and any(n.get("t") == "ended" for n in notes):
                     await self.end(sess, "car-lost")
