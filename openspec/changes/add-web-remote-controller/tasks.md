@@ -20,7 +20,7 @@ Behaviour approved by Todor on 2026-12-27; accepted for host implementation the 
 
 ## 4. Video (host)
 
-- [ ] 4.1 Add the MJPEG upstream task, single-slot fan-out and `/video`, with reconnect. Check: a fake MJPEG server test covers slow viewer, bounded memory, drop and reconnect.
+- [x] 4.1 Add the MJPEG upstream task, single-slot fan-out and `/video`, with reconnect. Check: a fake MJPEG server test covers slow viewer, bounded memory, drop and reconnect.
 - [ ] 4.2 Wire the video age gate into the state machine. Check: a stalled fake camera stops and disarms a sim-car session.
 
 ## 5. Integration (host)
