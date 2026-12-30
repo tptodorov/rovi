@@ -1,0 +1,16 @@
+Sun Dec 27 07:09:49 PM CET 2026
+direct link to 192.168.4.1 (board is the AP)
+[2KDevice 'wlp1s0f0' successfully activated with '77d51c01-0bd2-44a5-a38b-5b2d743644d4'.
+30 packets transmitted, 30 packets received, 0% packet loss
+round-trip min/avg/max/stddev = 1.698/6.734/60.965/11.323 ms
+video=off rate=20 Hz: sent 300 got 300 loss 0.0%  RTT p50 3 p95 16 p99 41 max 47 ms  worst reply gap 92 ms
+video=off rate=50 Hz: sent 750 got 750 loss 0.0%  RTT p50 2 p95 9 p99 18 max 34 ms  worst reply gap 48 ms
+video=off rate=100 Hz: sent 1500 got 1497 loss 0.2%  RTT p50 2 p95 14 p99 44 max 99 ms  worst reply gap 89 ms
+video=http rate=50 Hz: sent 1000 got 1000 loss 0.0%  RTT p50 3 p95 50 p99 105 max 125 ms  worst reply gap 141 ms
+video=udp rate=50 Hz: sent 1000 got 1000 loss 0.0%  RTT p50 3 p95 31 p99 85 max 163 ms  worst reply gap 111 ms
+video=http rate=100 Hz: sent 2000 got 1997 loss 0.1%  RTT p50 3 p95 15 p99 56 max 98 ms  worst reply gap 77 ms
+-- video alone
+TimeoutError: timed out
+udp: 0.0 fps, 0 KB/s, 0.0 KB/frame, inter-frame p50 0 ms p95 0 ms max 0 ms
+udp: complete frames 0 of 0 ids spanned (0%), incomplete dropped 0
+restored: yallo_4704289
