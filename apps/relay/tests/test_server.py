@@ -12,7 +12,7 @@ from aiortc import RTCPeerConnection, RTCSessionDescription
 
 from apps.relay.car import CarLink
 from apps.relay.machine import Machine
-from apps.relay.server import Config, make_app
+from apps.relay.server import Config, identify, make_app
 from apps.relay.video import VideoStore
 from apps.teleop.protocol import ACK, ARM, BYE, ECHO, HELLO, SETPOINT, STATUS, STOP, frame, parse
 from apps.teleop.tests.test_protocol import CAPS
@@ -146,6 +146,28 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await r.read(), (page_dir / name).read_bytes(), name)
             r = await s.get(self.server.make_url("/tests/server.mjs"), headers={"Tailscale-User-Login": "me"})
             self.assertEqual(r.status, 404)  # tests and node_modules are not published
+
+    async def test_identity_from_header_only_on_loopback(self):
+        async def whois(ip):
+            return {"100.64.0.9": "real@x"}.get(ip)
+        self.assertEqual(await identify("127.0.0.1", {"Tailscale-User-Login": "me"}, whois), "me")
+        # A tailnet peer cannot choose its own identity with a header.
+        self.assertEqual(await identify("100.64.0.9", {"Tailscale-User-Login": "me"}, whois), "real@x")
+        self.assertIsNone(await identify("100.64.0.7", {"Tailscale-User-Login": "me"}, whois))
+        self.assertIsNone(await identify("192.168.1.5", {}, whois))
+
+    def test_config_host_from_env(self):
+        env = {"ROVI_RELAY_ALLOW": "me", "ROVI_CAR": "1.2.3.4:7777", "ROVI_RELAY_HOST": "100.101.122.115"}
+        self.assertEqual(Config.from_env(env).host, "100.101.122.115")
+        with self.assertRaises(ValueError):
+            Config.from_env({**env, "ROVI_RELAY_HOST": "0.0.0.0"})
+
+    def test_config_allows_loopback_or_tailnet_address_only(self):
+        for host in ("127.0.0.1", "100.101.122.115", "fd7a:115c:a1e0::1"):
+            Config(allow=frozenset({"me"}), car=PEER, camera_url="", host=host)
+        for host in ("0.0.0.0", "192.168.1.165", "::", "example.com"):
+            with self.assertRaises(ValueError, msg=host):
+                Config(allow=frozenset({"me"}), car=PEER, camera_url="", host=host)
 
     def test_config_refuses_non_localhost_bind(self):
         with self.assertRaises(ValueError):

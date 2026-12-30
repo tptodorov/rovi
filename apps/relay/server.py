@@ -1,5 +1,6 @@
-"""The relay's HTTPS app: access check, WebRTC signalling and data channels, video, page assets."""
+"""The relay's web app: access check, WebRTC signalling and data channels, video, page assets."""
 import asyncio
+import ipaddress
 import json
 import logging
 import pathlib
@@ -13,12 +14,47 @@ from apps.relay.video import pull, stream_to
 
 LOG = logging.getLogger("relay")
 LOCAL_HOSTS = ("127.0.0.1", "::1", "localhost")
+TAILNET_NETS = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
 TICK_S = 0.05
 STATUS_EVERY_MS = 1000
 STATIC = pathlib.Path(__file__).resolve().parents[1] / "web"
 
 
 PAGE_FILES = ("app.js", "hold.js", "style.css")
+
+
+def _is_tailnet(host):
+    try:
+        return any(ipaddress.ip_address(host) in net for net in TAILNET_NETS)
+    except ValueError:
+        return False
+
+
+def _is_loopback(host):
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+async def identify(remote, headers, whois):
+    """The Tailscale login of a request. From loopback it is the header a local `tailscale serve` adds;
+    from anywhere else it is whatever Tailscale says owns the (WireGuard-authenticated) source address,
+    and the header is ignored."""
+    if _is_loopback(remote):
+        return headers.get("Tailscale-User-Login")
+    return await whois(remote)
+
+
+async def tailscale_whois(ip):
+    """Login name for a tailnet address via the local tailscale CLI, or None."""
+    try:
+        proc = await asyncio.create_subprocess_exec("tailscale", "whois", "--json", ip,
+                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        out, _ = await asyncio.wait_for(proc.communicate(), 3)
+        return json.loads(out)["UserProfile"]["LoginName"] if proc.returncode == 0 else None
+    except (OSError, asyncio.TimeoutError, ValueError, KeyError, TypeError):
+        return None
 
 
 @dataclass(frozen=True)
@@ -40,12 +76,13 @@ class Config:
             raise ValueError("ROVI_RELAY_ALLOW must list at least one Tailscale login")
         host, _, port = env["ROVI_CAR"].rpartition(":")
         return cls(allow=allow, car=(host, int(port)), camera_url=env.get("ROVI_CAMERA", ""),
-                   fraction=float(env.get("ROVI_RELAY_FRACTION", "0.5")), port=int(env.get("ROVI_RELAY_PORT", "8080")))
+                   fraction=float(env.get("ROVI_RELAY_FRACTION", "0.5")), port=int(env.get("ROVI_RELAY_PORT", "8080")),
+                   host=env.get("ROVI_RELAY_HOST", "127.0.0.1"))
 
     def __post_init__(self):
-        # Identity comes from a header only a local reverse proxy (tailscale serve) can set.
-        if self.host not in LOCAL_HOSTS:
-            raise ValueError(f"the relay must listen on localhost only, not {self.host!r}")
+        # Loopback (behind `tailscale serve`) or the node's own tailnet address; never a LAN or wildcard one.
+        if self.host not in LOCAL_HOSTS and not _is_tailnet(self.host):
+            raise ValueError(f"the relay must listen on localhost or a tailnet address, not {self.host!r}")
 
 
 class WebSession:
@@ -162,12 +199,12 @@ class Relay:
                 LOG.exception("tick failed")
 
 
-def make_app(cfg, machine, car, store, clock):
+def make_app(cfg, machine, car, store, clock, whois=tailscale_whois):
     relay = Relay(cfg, machine, car, store, clock)
 
     @web.middleware
     async def access(request, handler):
-        if request.headers.get("Tailscale-User-Login") not in cfg.allow:
+        if await identify(request.remote, request.headers, whois) not in cfg.allow:
             return web.json_response({"error": "forbidden"}, status=403)
         return await handler(request)
 

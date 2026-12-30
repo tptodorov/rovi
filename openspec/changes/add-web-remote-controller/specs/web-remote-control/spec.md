@@ -6,12 +6,12 @@ Lets one authorized operator drive the Rovi from a browser anywhere on the Tails
 
 ### Requirement: Authorized access only
 
-The relay SHALL accept connections only on the Tailscale interface and SHALL serve the page, signalling and video only to a Tailscale login on its allow-list. It SHALL open no port to other networks.
+The relay SHALL listen only on loopback or its own tailnet address and SHALL serve the page, signalling and video only to a Tailscale login on its allow-list. The login SHALL come from Tailscale (the owner of the connecting tailnet address, or the header of a local `tailscale serve` proxy for loopback connections), never from a header sent by a remote peer. It SHALL open no port to other networks.
 
 #### Scenario: Allowed login
 
 - **WHEN** a browser with an allow-listed Tailscale login requests the page
-- **THEN** the page, signalling and video are served over HTTPS
+- **THEN** the page, signalling and video are served (over the WireGuard-encrypted tailnet; plain HTTP is accepted)
 
 #### Scenario: Other login or network
 

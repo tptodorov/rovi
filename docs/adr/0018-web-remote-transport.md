@@ -9,7 +9,7 @@ Todor wants to drive the Rovi from a browser anywhere, with live video ([proposa
 * **A relay on blackbox** serves the page and talks to the car as an ordinary UDP controller (ADR-0004, the existing session rules). No firmware change.
 * **Control over WebRTC data channels.** Setpoints use an unordered channel with no retransmission, so a lost setpoint is replaced by the next, as on UDP. Arm, stop and mode use a separate reliable channel.
 * **Video as MJPEG over HTTPS**, proxied by the relay from the camera board, same origin as the page. A video stall cannot delay control.
-* **Access only through Tailscale**: the relay listens on localhost behind `tailscale serve` and checks the Tailscale login against an allow-list. Nothing is opened to the internet.
+* **Access only through Tailscale**: the relay listens on loopback (behind `tailscale serve`) or on its own tailnet address over plain HTTP (WireGuard already encrypts; `serve` ports are scarce on shared hosts). The login comes from `tailscale whois` of the connecting address, and the `Tailscale-User-Login` header is trusted only from loopback. It is checked against an allow-list. Nothing is opened to the internet or the LAN.
 * **Python first** (`aiohttp`, `aiortc`) on the teleop session code; revisit when the shared Rust client (#108) exists.
 
 ## Considered options
