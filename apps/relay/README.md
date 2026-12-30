@@ -19,9 +19,13 @@ address (plain HTTP is fine: WireGuard encrypts); from loopback it trusts the
 ```sh
 ROVI_RELAY_ALLOW=you@example.com ROVI_CAR=192.168.1.50:7777 \
 ROVI_CAMERA=http://192.168.1.103:81/stream nix-shell --run 'python3 -m apps.relay'
-# tailnet, plain HTTP: ROVI_RELAY_HOST=$(tailscale ip -4) then open http://<host>:8080/
-# or behind HTTPS: tailscale serve --bg --https=443 http://127.0.0.1:8080
+tailscale serve --bg --https=443 http://127.0.0.1:8080
 ```
+
+On blackbox this is declarative (`hosts/blackbox/modules/rovi-relay.nix` in `~/mycfg`): the relay
+listens on loopback only, and its own tailnet node `rovi-blackbox` (a second userspace `tailscaled`)
+serves it at `https://rovi-blackbox.tail12b35b.ts.net/`. Without `serve`, set `ROVI_RELAY_HOST` to
+this node's tailnet addresses and identity comes from `tailscale whois`.
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
