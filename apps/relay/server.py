@@ -209,8 +209,10 @@ def make_app(cfg, machine, car, store, clock, whois=tailscale_whois):
 
     @web.middleware
     async def access(request, handler):
-        if await identify(request.remote, request.headers, whois) not in cfg.allow:
+        login = await identify(request.remote, request.headers, whois)
+        if login not in cfg.allow:
             return web.json_response({"error": "forbidden"}, status=403)
+        request["login"] = login
         return await handler(request)
 
     async def offer(request):
@@ -237,6 +239,9 @@ def make_app(cfg, machine, car, store, clock, whois=tailscale_whois):
         page = cfg.static_dir / "index.html"
         return web.FileResponse(page) if page.exists() else web.Response(status=404)
 
+    async def whoami(request):
+        return web.json_response({"login": request["login"]})
+
     async def video(request):
         return await stream_to(request, store, clock)
 
@@ -262,6 +267,7 @@ def make_app(cfg, machine, car, store, clock, whois=tailscale_whois):
     app["relay"] = relay
     app.router.add_get("/", index)
     app.router.add_get("/status", status)
+    app.router.add_get("/whoami", whoami)
     app.router.add_get("/video", video)
     app.router.add_post("/offer", offer)
     for name in PAGE_FILES:  # only the page's own files; tests and node_modules stay unpublished

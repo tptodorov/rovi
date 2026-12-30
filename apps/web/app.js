@@ -105,3 +105,7 @@ $('mode-car').addEventListener('click', () => sendCmd({ t: 'mode', mode: 'car' }
 setInterval(() => sendCmd({ t: 'ping', id: ++pingId }), 1000);  // also the relay's liveness signal
 window.addEventListener('pagehide', () => { hold.release(); try { pc?.close(); } catch {} });
 refresh();
+
+fetch('whoami').then(r => r.ok ? r.json() : Promise.reject()).then(
+  j => { $('user').textContent = j.login; },
+  () => { $('user').textContent = 'not signed in'; });

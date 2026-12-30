@@ -27,6 +27,7 @@ async function open(page) {
   await page.addInitScript(FAKE);
   await page.route('**/offer', route => route.fulfill({ json: { type: 'answer', sdp: 'fake' } }));
   await page.route('**/video', route => route.fulfill({ status: 204 }));
+  await page.route('**/whoami', route => route.fulfill({ json: { login: 'todor@example.com' } }));
   await page.goto('/');
   await page.locator('#connect').click();
   await expect(page.locator('body')).toHaveAttribute('data-phase', 'connected');
@@ -133,4 +134,16 @@ test('holding backward after a forward tap never drives forward', async ({ page 
   const sent = await page.evaluate(() => fake.sent.ctl);
   expect(sent.filter(m => m.vx > 0)).toEqual([]);
   expect(sent.some(m => m.vx === -1)).toBe(true);
+});
+
+test('shows who is signed in', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('#user')).toHaveText('todor@example.com');
+});
+
+test('says so when the identity cannot be read', async ({ page }) => {
+  await page.addInitScript(FAKE);
+  await page.route('**/whoami', route => route.fulfill({ status: 403, json: { error: 'forbidden' } }));
+  await page.goto('/');
+  await expect(page.locator('#user')).toHaveText('not signed in');
 });

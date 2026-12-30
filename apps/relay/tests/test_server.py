@@ -137,6 +137,13 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(c.status, 403)
         self.assertEqual(self.sock.sent, [])
 
+    async def test_whoami_returns_the_login_the_relay_authorised(self):
+        async with aiohttp.ClientSession() as s:
+            r = await s.get(self.server.make_url("/whoami"), headers={"Tailscale-User-Login": "me"})
+            self.assertEqual(await r.json(), {"login": "me"})
+            r = await s.get(self.server.make_url("/whoami"), headers={"Tailscale-User-Login": "intruder"})
+            self.assertEqual(r.status, 403)
+
     async def test_page_assets_are_served_where_the_page_links_them(self):
         page_dir = pathlib.Path(__file__).resolve().parents[2] / "web"
         async with aiohttp.ClientSession() as s:

@@ -15,3 +15,4 @@ button:disabled { opacity: .5; }
 .pad button { min-height: 64px; font-size: 1.5rem; }
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
 #stop { background: var(--danger); color: #fff; font-weight: 800; }
+.who { font-size: .85rem; color: #53685d; }
