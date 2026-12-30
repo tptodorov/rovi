@@ -23,7 +23,7 @@ def main():
     sock.setblocking(False)
     machine = Machine(fraction=cfg.fraction)
     link = CarLink(cfg.car, machine, sock, logging.getLogger("car").info)
-    web.run_app(make_app(cfg, machine, link, VideoStore(), clock), host=cfg.host, port=cfg.port)
+    web.run_app(make_app(cfg, machine, link, VideoStore(), clock), host=list(cfg.hosts), port=cfg.port)
 
 
 if __name__ == "__main__":

@@ -29,7 +29,7 @@ ROVI_CAMERA=http://192.168.1.103:81/stream nix-shell --run 'python3 -m apps.rela
 | `ROVI_CAR` | `host:port` of the car's UDP API | – |
 | `ROVI_CAMERA` | Camera MJPEG URL | – |
 | `ROVI_RELAY_FRACTION` | Remote speed fraction of the car's limits | `0.5` |
-| `ROVI_RELAY_HOST` | `127.0.0.1` or this node's tailnet address | `127.0.0.1` |
+| `ROVI_RELAY_HOST` | `127.0.0.1` or this node's tailnet addresses, comma-separated (IPv4 and IPv6) | `127.0.0.1` |
 | `ROVI_RELAY_PORT` | Port | `8080` |
 
 ## Safety

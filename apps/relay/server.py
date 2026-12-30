@@ -63,7 +63,7 @@ class Config:
     car: tuple
     camera_url: str
     fraction: float = 0.5
-    host: str = "127.0.0.1"
+    host: str = "127.0.0.1"  # one address, or several separated by commas (e.g. a tailnet IPv4 and IPv6)
     port: int = 8080
     static_dir: pathlib.Path = field(default=STATIC)
     open_ms: int = 10000  # an offer whose channels never open frees the session slot after this
@@ -79,10 +79,15 @@ class Config:
                    fraction=float(env.get("ROVI_RELAY_FRACTION", "0.5")), port=int(env.get("ROVI_RELAY_PORT", "8080")),
                    host=env.get("ROVI_RELAY_HOST", "127.0.0.1"))
 
+    @property
+    def hosts(self):
+        return tuple(h.strip() for h in self.host.split(",") if h.strip()) or ("127.0.0.1",)
+
     def __post_init__(self):
         # Loopback (behind `tailscale serve`) or the node's own tailnet address; never a LAN or wildcard one.
-        if self.host not in LOCAL_HOSTS and not _is_tailnet(self.host):
-            raise ValueError(f"the relay must listen on localhost or a tailnet address, not {self.host!r}")
+        for host in self.hosts:
+            if host not in LOCAL_HOSTS and not _is_tailnet(host):
+                raise ValueError(f"the relay must listen on localhost or a tailnet address, not {host!r}")
 
 
 class WebSession:

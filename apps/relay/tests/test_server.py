@@ -162,6 +162,15 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             Config.from_env({**env, "ROVI_RELAY_HOST": "0.0.0.0"})
 
+    def test_config_binds_several_tailnet_addresses(self):
+        env = {"ROVI_RELAY_ALLOW": "me", "ROVI_CAR": "1.2.3.4:7777",
+               "ROVI_RELAY_HOST": "100.101.122.115, fd7a:115c:a1e0::229:7a74"}
+        self.assertEqual(Config.from_env(env).hosts, ("100.101.122.115", "fd7a:115c:a1e0::229:7a74"))
+        self.assertEqual(Config(allow=frozenset({"me"}), car=PEER, camera_url="").hosts, ("127.0.0.1",))
+        # One bad address refuses the whole list.
+        with self.assertRaises(ValueError):
+            Config.from_env({**env, "ROVI_RELAY_HOST": "100.101.122.115,192.168.1.165"})
+
     def test_config_allows_loopback_or_tailnet_address_only(self):
         for host in ("127.0.0.1", "100.101.122.115", "fd7a:115c:a1e0::1"):
             Config(allow=frozenset({"me"}), car=PEER, camera_url="", host=host)
