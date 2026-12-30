@@ -215,6 +215,18 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         second = await self.client()
         self.assertEqual(second.status, 409)
 
+    async def test_non_json_offer_is_a_400_and_frees_the_slot(self):
+        async with aiohttp.ClientSession(headers={"Tailscale-User-Login": "me"}) as s:
+            r = await s.post(self.server.make_url("/offer"), data=b"not json")
+            self.assertEqual(r.status, 400)
+        self.assertIsNone(self.relay.session)
+
+    async def test_simultaneous_offers_admit_exactly_one(self):
+        a, b = Client(self.server), Client(self.server)
+        self.clients += [a, b]
+        await asyncio.gather(a.connect(), b.connect())
+        self.assertEqual(sorted([a.status, b.status]), [200, 409])
+
     async def test_ctl_channel_is_unordered_no_retransmit_and_cmd_reliable(self):
         await self.client()
         sess = self.relay.session

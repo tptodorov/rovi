@@ -222,9 +222,12 @@ def make_app(cfg, machine, car, store, clock, whois=tailscale_whois):
         return await handler(request)
 
     async def offer(request):
-        if relay.session is not None:
+        try:
+            body = await request.json()
+        except ValueError:
+            return web.json_response({"error": "bad offer"}, status=400)
+        if relay.session is not None:  # check and claim with no await between
             return web.json_response({"error": "busy"}, status=409)
-        body = await request.json()
         pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))
         sess = relay.session = WebSession(pc)
         pc.on("datachannel", lambda ch: relay.attach(sess, ch))
