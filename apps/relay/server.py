@@ -237,6 +237,7 @@ def make_app(cfg, machine, car, store, clock, whois=tailscale_whois):
             await pc.setRemoteDescription(RTCSessionDescription(sdp=body["sdp"], type=body["type"]))
             await pc.setLocalDescription(await pc.createAnswer())
         except Exception:
+            LOG.exception("offer failed")
             await relay.end(sess, "bad-offer")
             return web.json_response({"error": "bad offer"}, status=400)
         return web.json_response({"sdp": pc.localDescription.sdp, "type": pc.localDescription.type})
