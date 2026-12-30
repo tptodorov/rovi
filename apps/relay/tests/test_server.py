@@ -137,6 +137,13 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(c.status, 403)
         self.assertEqual(self.sock.sent, [])
 
+    async def test_page_is_revalidated_on_every_load(self):
+        # Nix store files are dated 1970, which browsers heuristically cache forever.
+        async with aiohttp.ClientSession() as s:
+            for path in ("/", "/app.js", "/hold.js", "/style.css"):
+                r = await s.get(self.server.make_url(path), headers={"Tailscale-User-Login": "me"})
+                self.assertEqual(r.headers.get("Cache-Control"), "no-cache", path)
+
     async def test_whoami_returns_the_login_the_relay_authorised(self):
         async with aiohttp.ClientSession() as s:
             r = await s.get(self.server.make_url("/whoami"), headers={"Tailscale-User-Login": "me"})

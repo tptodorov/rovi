@@ -204,6 +204,12 @@ class Relay:
                 LOG.exception("tick failed")
 
 
+def _page(path):
+    """A page file that browsers revalidate on each load (Nix store files are dated 1970, so they would
+    otherwise be cached heuristically and an update never seen)."""
+    return web.FileResponse(path, headers={"Cache-Control": "no-cache"})
+
+
 def make_app(cfg, machine, car, store, clock, whois=tailscale_whois):
     relay = Relay(cfg, machine, car, store, clock)
 
@@ -237,7 +243,7 @@ def make_app(cfg, machine, car, store, clock, whois=tailscale_whois):
 
     async def index(request):
         page = cfg.static_dir / "index.html"
-        return web.FileResponse(page) if page.exists() else web.Response(status=404)
+        return _page(page) if page.exists() else web.Response(status=404)
 
     async def whoami(request):
         return web.json_response({"login": request["login"]})
@@ -271,7 +277,7 @@ def make_app(cfg, machine, car, store, clock, whois=tailscale_whois):
     app.router.add_get("/video", video)
     app.router.add_post("/offer", offer)
     for name in PAGE_FILES:  # only the page's own files; tests and node_modules stay unpublished
-        app.router.add_get("/" + name, lambda request, name=name: web.FileResponse(cfg.static_dir / name))
+        app.router.add_get("/" + name, lambda request, name=name: _page(cfg.static_dir / name))
     app.on_startup.append(start)
     app.on_cleanup.append(stop)
     return app
