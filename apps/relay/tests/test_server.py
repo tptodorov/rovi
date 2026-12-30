@@ -144,6 +144,32 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
                 r = await s.get(self.server.make_url(path), headers={"Tailscale-User-Login": "me"})
                 self.assertEqual(r.headers.get("Cache-Control"), "no-cache", path)
 
+    async def test_asset_urls_are_versioned_by_content(self):
+        import re, shutil, tempfile
+        from dataclasses import replace
+        async def versions(cfg):
+            app = make_app(cfg, Machine(), self.link, VideoStore(), clock)
+            srv = TestServer(app)
+            await srv.start_server()
+            try:
+                async with aiohttp.ClientSession() as s:
+                    r = await s.get(srv.make_url("/"), headers={"Tailscale-User-Login": "me"})
+                    return re.findall(r'(?:app\.js|style\.css)\?v=(\w+)', await r.text())
+            finally:
+                await srv.close()
+        with tempfile.TemporaryDirectory() as d:
+            d = pathlib.Path(d)
+            for f in self.cfg.static_dir.iterdir():
+                if f.is_file():
+                    shutil.copy(f, d / f.name)
+            cfg = replace(self.cfg, static_dir=d)
+            before = await versions(cfg)
+            self.assertEqual(len(before), 2)
+            self.assertEqual(len(set(before)), 1)
+            (d / "app.js").write_text((d / "app.js").read_text() + "\n// changed\n")
+            after = await versions(cfg)
+            self.assertNotEqual(before, after)
+
     async def test_whoami_returns_the_login_the_relay_authorised(self):
         async with aiohttp.ClientSession() as s:
             r = await s.get(self.server.make_url("/whoami"), headers={"Tailscale-User-Login": "me"})

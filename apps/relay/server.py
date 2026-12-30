@@ -1,9 +1,11 @@
 """The relay's web app: access check, WebRTC signalling and data channels, video, page assets."""
 import asyncio
+import hashlib
 import ipaddress
 import json
 import logging
 import pathlib
+import re
 import time
 from dataclasses import dataclass, field
 
@@ -247,7 +249,14 @@ def make_app(cfg, machine, car, store, clock, whois=tailscale_whois):
 
     async def index(request):
         page = cfg.static_dir / "index.html"
-        return _page(page) if page.exists() else web.Response(status=404)
+        if not page.exists():
+            return web.Response(status=404)
+        digest = hashlib.sha256()
+        for name in PAGE_FILES:
+            f = cfg.static_dir / name
+            digest.update(f.read_bytes() if f.exists() else b"")
+        html = re.sub(r"\?v=\w+", "?v=" + digest.hexdigest()[:10], page.read_text())
+        return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-cache"})
 
     async def whoami(request):
         return web.json_response({"login": request["login"]})
