@@ -1,5 +1,6 @@
 """MJPEG proxy: one upstream connection to the camera, the latest frame only, any number of viewers."""
 import asyncio
+import logging
 import re
 import socket
 
@@ -8,6 +9,7 @@ from aiohttp import web
 
 HEADER = re.compile(rb"^content-length:\s*(\d+)\s*$", re.I)
 JPEG_START, JPEG_END = b"\xff\xd8", b"\xff\xd9"
+LOG = logging.getLogger("video")
 
 
 class VideoStore:
@@ -67,13 +69,19 @@ async def _frames(content, store, clock, on_frame):
 async def pull(url, store, clock, on_frame, stop, retry_s=1.0):
     """Keep one upstream connection open, reconnecting after `retry_s` whenever it drops."""
     timeout = aiohttp.ClientTimeout(total=None, sock_connect=3, sock_read=5)
-    async with aiohttp.ClientSession(timeout=timeout) as session:
+    # System resolver (c-ares skips nss-mdns, so `.local` names fail) and IPv4 only: the camera has no IPv6
+    async with aiohttp.ClientSession(timeout=timeout, connector=aiohttp.TCPConnector(family=socket.AF_INET, resolver=aiohttp.ThreadedResolver())) as session:
+        failing = False
         while not stop.is_set():
             try:
                 async with session.get(url) as resp:
                     await _frames(resp.content, store, clock, on_frame)
-            except (aiohttp.ClientError, asyncio.TimeoutError, ConnectionError, ValueError, asyncio.IncompleteReadError):
-                pass
+            except (aiohttp.ClientError, asyncio.TimeoutError, ConnectionError, ValueError, asyncio.IncompleteReadError) as exc:
+                if not failing:  # once per outage, not once per retry
+                    LOG.warning("camera stream failed: %s", exc)
+                failing = True
+            else:
+                failing = False
             try:
                 await asyncio.wait_for(stop.wait(), retry_s)
             except asyncio.TimeoutError:
