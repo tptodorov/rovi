@@ -18,7 +18,7 @@ address (plain HTTP is fine: WireGuard encrypts); from loopback it trusts the
 
 ```sh
 ROVI_RELAY_ALLOW=you@example.com ROVI_CAR=192.168.1.50:7777 \
-ROVI_CAMERA=http://192.168.1.103:81/stream nix-shell --run 'python3 -m apps.relay'
+ROVI_CAMERA=http://rovi-cam.local:81/stream nix-shell --run 'python3 -m apps.relay'
 tailscale serve --bg --https=443 http://127.0.0.1:8080
 ```
 
@@ -31,7 +31,7 @@ this node's tailnet addresses and identity comes from `tailscale whois`.
 | --- | --- | --- |
 | `ROVI_RELAY_ALLOW` | Comma-separated Tailscale logins; required, non-empty | – |
 | `ROVI_CAR` | `host:port` of the car's UDP API | – |
-| `ROVI_CAMERA` | Camera MJPEG URL | – |
+| `ROVI_CAMERA` | Camera MJPEG URL; a `.local` name works (the camera board announces `rovi-cam.local`) | – |
 | `ROVI_RELAY_FRACTION` | Remote speed fraction of the car's limits | `0.5` |
 | `ROVI_RELAY_HOST` | `127.0.0.1` or this node's tailnet addresses, comma-separated (IPv4 and IPv6) | `127.0.0.1` |
 | `ROVI_RELAY_PORT` | Port | `8080` |
