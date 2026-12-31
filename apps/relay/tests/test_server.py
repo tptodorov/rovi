@@ -253,6 +253,21 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(a.connect(), b.connect())
         self.assertEqual(sorted([a.status, b.status]), [200, 409])
 
+    async def test_offer_re_resolves_the_car_name(self):
+        async def resolver():
+            return ("192.168.1.77", 7777)
+        self.link.resolver = resolver
+        await self.client()
+        self.assertEqual(self.link.peer, ("192.168.1.77", 7777))
+
+    async def test_failed_resolution_keeps_the_last_known_car_address(self):
+        async def resolver():
+            raise OSError("no such host")
+        self.link.resolver = resolver
+        c = await self.client()
+        self.assertEqual(c.status, 200)
+        self.assertEqual(self.link.peer, PEER)
+
     async def test_ctl_channel_is_unordered_no_retransmit_and_cmd_reliable(self):
         await self.client()
         sess = self.relay.session

@@ -5,13 +5,22 @@ ECHO_EVERY_MS = 250
 
 
 class CarLink:
-    def __init__(self, peer, machine, sock, emit):
+    def __init__(self, peer, machine, sock, emit, resolver=None):
         self.peer, self.machine, self.sock, self.emit = peer, machine, sock, emit
+        self.resolver = resolver  # async () -> (ip, port); set when the car is addressed by name
         self.session = Session()
         self.alive = False
         self.rtt_ms = None
         self.status = None
         self._echo_at = self._echo_sent = None
+
+    async def refresh(self):
+        """Look the car's name up again (its DHCP address may have changed); keep the last address on failure."""
+        if self.resolver:
+            try:
+                self.peer = await self.resolver()
+            except OSError as exc:
+                self.emit(f"car name unresolved, keeping {self.peer[0]}: {exc}")
 
     def _send(self, packet):
         try:

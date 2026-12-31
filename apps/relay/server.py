@@ -232,6 +232,7 @@ def make_app(cfg, machine, car, store, clock, whois=tailscale_whois):
             return web.json_response({"error": "busy"}, status=409)
         pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))
         sess = relay.session = WebSession(pc)
+        await relay.car.refresh()
         pc.on("datachannel", lambda ch: relay.attach(sess, ch))
 
         @pc.on("connectionstatechange")
