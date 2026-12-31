@@ -49,3 +49,7 @@ Reading: video adds tens of ms of control jitter and, with the UDP stream, occas
 * Camera init and the stream server run on core 1 (`ROVI_CAM_CORE=1`, `STREAM_CORE`), away from Wi-Fi and the control echo on core 0.
 * `/status` now reports `rssi`, `chan`, `bw`, `ps`, `txp`; `/set` takes `ps`, `txp`, `bw`, `proto`, `xclk`, `aec`, `aecv`, `agc`, `gain`, `night`, `reg`/`val`/`mask` and `rd`.
 * Build note: `podman` lost its local image once, so the ~7.7 GB ESP-IDF image re-downloaded (silent, looks like a hang).
+
+## Green LED (2026-12-31)
+
+* Not controllable from firmware: an all-zero WS2812 frame on GPIO48 and a high/low sweep of every free GPIO (1, 2, 6, 7, 13, 14, 21, 38-42, 47, 48; 2-3 s per level, two passes) changed nothing. It is a hard-wired power LED. To save its few mA, cover it or remove the LED or its series resistor.
