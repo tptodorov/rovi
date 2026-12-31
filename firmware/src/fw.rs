@@ -69,6 +69,8 @@ const JOIN_TRIES: usize = 3;
 
 const HOME_SSID: Option<&str> = option_env!("ROVI_HOME_SSID");
 const HOME_PASSWORD: Option<&str> = option_env!("ROVI_HOME_PASSWORD");
+/// The car's mDNS name is `rovi-car.local` (home mode only).
+const MDNS_HOST: &[u8] = b"rovi-car";
 const HOME_ROUTER: Option<&str> = option_env!("ROVI_HOME_ROUTER");
 /// Home mode needs all three settings and ROS 2 (ADR-0016); a bad set fails the build.
 const HOME: bool = match netmode::settings(HOME_SSID, HOME_PASSWORD, HOME_ROUTER) {
@@ -366,7 +368,7 @@ async fn main(_spawner: Spawner) -> ! {
     let switched = take_switch();
     let home_boot = HOME && switched.is_none();
     let mut wifi = WifiController::new(p.WIFI, Default::default()).unwrap();
-    static RESOURCES: static_cell::StaticCell<StackResources<6>> = static_cell::StaticCell::new();
+    static RESOURCES: static_cell::StaticCell<StackResources<7>> = static_cell::StaticCell::new();
     let resources = RESOURCES.init(StackResources::new());
     let (net, mut net_runner) = if home_boot {
         wifi.set_config(&station_config(None)).unwrap();
@@ -853,13 +855,41 @@ async fn main(_spawner: Spawner) -> ! {
     );
     #[cfg(not(feature = "ros"))]
     let ros = core::future::pending::<()>();
+    // Answer mDNS queries for `rovi-car.local` on the home network, so tools find the car by name.
+    let mdns = async {
+        if !home_boot {
+            return core::future::pending::<()>().await;
+        }
+        net.wait_config_up().await;
+        let _ = net.join_multicast_group(Ipv4Address::new(224, 0, 0, 251));
+        let (mut rx_meta, mut tx_meta) = ([PacketMetadata::EMPTY; 2], [PacketMetadata::EMPTY; 2]);
+        let (mut rx_buf, mut tx_buf) = ([0u8; 512], [0u8; 256]);
+        let mut sock = UdpSocket::new(net, &mut rx_meta, &mut rx_buf, &mut tx_meta, &mut tx_buf);
+        if sock.bind(5353).is_err() {
+            return core::future::pending::<()>().await;
+        }
+        let (mut buf, mut out) = ([0u8; 512], [0u8; 128]);
+        loop {
+            let Ok((n, _)) = sock.recv_from(&mut buf).await else {
+                continue;
+            };
+            let Some(cfg) = net.config_v4() else {
+                continue;
+            };
+            let ip = cfg.address.address().octets();
+            if let Some(len) = rovi_core::mdns::answer(&buf[..n], MDNS_HOST, ip, &mut out) {
+                let group = IpEndpoint::new(IpAddress::v4(224, 0, 0, 251), 5353);
+                let _ = sock.send_to(&out[..len], group).await;
+            }
+        }
+    };
     let _ = select(
         join5(
             net_runner.run(),
             udp,
             control,
             select(ble_runner.run(), ble),
-            join3(ros, supervisor, logger::run()),
+            join3(ros, supervisor, join(logger::run(), mdns)),
         ),
         core::future::pending::<()>(),
     )
