@@ -14,6 +14,7 @@
 #include "esp_camera.h"
 #include "nvs_flash.h"
 #include "mdns.h"
+#include "led_strip.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/event_groups.h"
@@ -279,7 +280,17 @@ static void echo_task(void *arg) {
     }
 }
 
+// The board's RGB LED (WS2812 on GPIO48) keeps whatever colour it last received; send it black so it draws nothing.
+#define PIN_LED 48
+static void led_off(void) {
+    led_strip_handle_t strip;
+    led_strip_config_t sc = { .strip_gpio_num = PIN_LED, .max_leds = 1 };
+    led_strip_rmt_config_t rc = { .resolution_hz = 10 * 1000 * 1000 };
+    if (led_strip_new_rmt_device(&sc, &rc, &strip) == ESP_OK) { led_strip_clear(strip); }
+}
+
 void app_main(void) {
+    led_off();
     ESP_ERROR_CHECK(nvs_flash_init());
     #ifdef NOCAM
     esp_err_t e = ESP_FAIL;
