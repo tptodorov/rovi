@@ -218,6 +218,43 @@ async def pulse(args):
             f.write("t,score\n" + "".join(f"{t:.4f},{s:.3f}\n" for t, s in series))
 
 
+def echo_probe(args):
+    """UDP ECHO round trips to the car itself, disarmed: the control path's floor (claims the car, then BYE)."""
+    import socket
+    from apps.teleop.protocol import Session
+    host, _, port = args.car.rpartition(":")
+    addr = socket.getaddrinfo(host, int(port), socket.AF_INET, socket.SOCK_DGRAM)[0][4]
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.settimeout(1.0)
+    ms = lambda: int(time.monotonic() * 1000)
+    sess, rtts, lost = Session(), [], 0
+    sock.sendto(sess.start(ms()), addr)
+    while True:
+        try:
+            data, _ = sock.recvfrom(2048)
+        except socket.timeout:
+            raise SystemExit("no answer to HELLO")
+        if (sess.receive(data, ms()) or ("",))[0] == "claimed":
+            break
+    try:
+        for _ in range(args.count):
+            t0 = time.perf_counter()
+            sock.sendto(sess.echo(ms()), addr)
+            try:
+                while True:
+                    data, _ = sock.recvfrom(2048)
+                    ev = sess.receive(data, ms())
+                    if ev and ev[0] == "echo":
+                        rtts.append(time.perf_counter() - t0)
+                        break
+            except socket.timeout:
+                lost += 1
+            time.sleep(args.interval)
+    finally:
+        sock.sendto(sess.bye(), addr)
+    print(f"echo {args.car} ({addr[0]}): {percentiles(rtts)}  lost={lost}/{args.count}")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="what", required=True)
@@ -229,8 +266,15 @@ def main(argv=None):
     q.add_argument("--hold", type=float, default=0.8, help="seconds of each pulse")
     q.add_argument("--gap", type=float, default=1.5, help="seconds between pulses")
     q.add_argument("--csv", help="write the motion series here")
+    e = sub.add_parser("echo", help="UDP echo round trips to the car, disarmed")
+    e.add_argument("car", help="host:port, e.g. rovi-car.local:7777")
+    e.add_argument("--count", type=int, default=200)
+    e.add_argument("--interval", type=float, default=0.02)
     args = p.parse_args(argv)
-    asyncio.run(pulse(args))
+    if args.what == "echo":
+        echo_probe(args)
+    else:
+        asyncio.run(pulse(args))
 
 
 if __name__ == "__main__":
