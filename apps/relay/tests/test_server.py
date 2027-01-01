@@ -268,6 +268,22 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(c.status, 200)
         self.assertEqual(self.link.peer, PEER)
 
+    async def test_an_armed_setpoint_reaches_the_car_on_arrival_not_on_the_next_tick(self):
+        await self.armed_client()
+        before = len(self.sock.sent)
+        self.relay.on_ctl(self.relay.session, json.dumps({"t": "sp", "seq": 1000, "vx": 1.0, "vy": 0.0, "wz": 0.0}))
+        new = [f for f in self.sock.sent[before:] if f[0] == SETPOINT]  # no await: a tick cannot have run
+        self.assertEqual(len(new), 1)
+        self.assertGreater(rp.setpoint_decode(new[0][3])["vx"], 0)
+
+    async def test_a_disarmed_setpoint_is_not_forwarded(self):
+        c = await self.client()
+        self.assertTrue(await until(lambda: self.machine.caps is not None), "claim")
+        await asyncio.sleep(0.15)
+        before = len(self.sock.sent)
+        self.relay.on_ctl(self.relay.session, json.dumps({"t": "sp", "seq": 1000, "vx": 1.0, "vy": 0.0, "wz": 0.0}))
+        self.assertEqual([f for f in self.sock.sent[before:] if f[0] == SETPOINT], [])
+
     async def test_ctl_channel_is_unordered_no_retransmit_and_cmd_reliable(self):
         await self.client()
         sess = self.relay.session

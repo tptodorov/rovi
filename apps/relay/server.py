@@ -13,6 +13,7 @@ from aiohttp import web
 from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
 
 from apps.relay.video import pull, stream_to
+from apps.teleop.protocol import LinkError
 
 LOG = logging.getLogger("relay")
 LOCAL_HOSTS = ("127.0.0.1", "::1", "localhost")
@@ -155,7 +156,10 @@ class Relay:
         except (TypeError, ValueError):
             msg = None
         sess.heard = self.clock()
-        self.machine.on_setpoint(sess.heard, msg)
+        try:
+            self.car.apply(sess.heard, self.machine.on_setpoint(sess.heard, msg))
+        except LinkError:
+            pass  # the ticker sees the dead link and ends the session
 
     def on_cmd(self, sess, raw):
         if self.session is not sess or not sess.opened:

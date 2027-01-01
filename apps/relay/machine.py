@@ -89,7 +89,7 @@ class Machine:
             return []
         self._last_seq = seq
         self._sp = (now, (msg["vx"], msg["vy"], msg["wz"]))
-        return []
+        return self._drive(now)  # forward on arrival; the tick only repeats it
 
     def on_command(self, now, msg):
         now = self._clock(now)
@@ -147,8 +147,12 @@ class Machine:
             self._armed = False
             return [zero, ("send_stop",),
                     ("notify", {"t": "state", "state": "disarmed", "reason": "no-video"})]
+        return self._drive(now) or [zero]
+
+    def _drive(self, now):
+        """The car setpoint for the page's latest one while armed, else nothing."""
         if self._armed and self._caps and self._fresh_sp(now):
             vx, vy, wz = self._sp[1]
             c, f = self._caps, self.fraction
             return [("send_setpoint", (vx * f * c.max_vx, vy * f * c.max_vy, wz * f * c.max_wz))]
-        return [zero]
+        return []
