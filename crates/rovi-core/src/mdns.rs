@@ -53,7 +53,9 @@ fn build(host: &[u8], ip: [u8; 4], out: &mut [u8]) -> Option<usize> {
     out[at] = 5;
     out[at + 1..at + 6].copy_from_slice(b"local");
     at += 6;
-    out[at..at + 15].copy_from_slice(&[0, 0, 1, 0x80, 1, 0, 0, 0, 120, 0, 4, ip[0], ip[1], ip[2], ip[3]]);
+    out[at..at + 15].copy_from_slice(&[
+        0, 0, 1, 0x80, 1, 0, 0, 0, 120, 0, 4, ip[0], ip[1], ip[2], ip[3],
+    ]);
     Some(len)
 }
 
@@ -78,28 +80,91 @@ mod tests {
     #[test]
     fn answers_an_a_question_for_its_own_name() {
         let mut out = [0u8; 128];
-        let n = answer(&question(&["rovi-car", "local"], 1, 1), b"rovi-car", IP, &mut out).unwrap();
+        let n = answer(
+            &question(&["rovi-car", "local"], 1, 1),
+            b"rovi-car",
+            IP,
+            &mut out,
+        )
+        .unwrap();
         let r = &out[..n];
         assert_eq!(&r[..12], &[0, 0, 0x84, 0, 0, 0, 0, 1, 0, 0, 0, 0]); // response, authoritative, 1 answer
-        assert_eq!(&r[12..], &[8, b'r', b'o', b'v', b'i', b'-', b'c', b'a', b'r', 5, b'l', b'o', b'c', b'a', b'l', 0,
-            0, 1, 0x80, 1, 0, 0, 0, 120, 0, 4, 192, 168, 1, 77]); // A, IN + cache-flush, TTL 120, rdlen 4
+        assert_eq!(
+            &r[12..],
+            &[
+                8, b'r', b'o', b'v', b'i', b'-', b'c', b'a', b'r', 5, b'l', b'o', b'c', b'a', b'l',
+                0, 0, 1, 0x80, 1, 0, 0, 0, 120, 0, 4, 192, 168, 1, 77
+            ]
+        ); // A, IN + cache-flush, TTL 120, rdlen 4
     }
 
     #[test]
     fn matches_case_insensitively_and_accepts_the_unicast_response_bit_and_any() {
         let mut out = [0u8; 128];
-        assert!(answer(&question(&["ROVI-Car", "LOCAL"], 1, 0x8001), b"rovi-car", IP, &mut out).is_some());
-        assert!(answer(&question(&["rovi-car", "local"], 255, 1), b"rovi-car", IP, &mut out).is_some());
+        assert!(answer(
+            &question(&["ROVI-Car", "LOCAL"], 1, 0x8001),
+            b"rovi-car",
+            IP,
+            &mut out
+        )
+        .is_some());
+        assert!(answer(
+            &question(&["rovi-car", "local"], 255, 1),
+            b"rovi-car",
+            IP,
+            &mut out
+        )
+        .is_some());
     }
 
     #[test]
     fn ignores_other_names_types_and_classes() {
         let mut out = [0u8; 128];
-        assert_eq!(answer(&question(&["other", "local"], 1, 1), b"rovi-car", IP, &mut out), None);
-        assert_eq!(answer(&question(&["rovi-car", "local"], 28, 1), b"rovi-car", IP, &mut out), None); // AAAA
-        assert_eq!(answer(&question(&["rovi-car", "local"], 1, 3), b"rovi-car", IP, &mut out), None); // CH
-        assert_eq!(answer(&question(&["rovi-car", "lan"], 1, 1), b"rovi-car", IP, &mut out), None);
-        assert_eq!(answer(&question(&["x", "rovi-car", "local"], 1, 1), b"rovi-car", IP, &mut out), None);
+        assert_eq!(
+            answer(
+                &question(&["other", "local"], 1, 1),
+                b"rovi-car",
+                IP,
+                &mut out
+            ),
+            None
+        );
+        assert_eq!(
+            answer(
+                &question(&["rovi-car", "local"], 28, 1),
+                b"rovi-car",
+                IP,
+                &mut out
+            ),
+            None
+        ); // AAAA
+        assert_eq!(
+            answer(
+                &question(&["rovi-car", "local"], 1, 3),
+                b"rovi-car",
+                IP,
+                &mut out
+            ),
+            None
+        ); // CH
+        assert_eq!(
+            answer(
+                &question(&["rovi-car", "lan"], 1, 1),
+                b"rovi-car",
+                IP,
+                &mut out
+            ),
+            None
+        );
+        assert_eq!(
+            answer(
+                &question(&["x", "rovi-car", "local"], 1, 1),
+                b"rovi-car",
+                IP,
+                &mut out
+            ),
+            None
+        );
     }
 
     #[test]
@@ -108,7 +173,15 @@ mod tests {
         let mut q = question(&["rovi-car", "local"], 1, 1);
         q[2] = 0x84; // QR set: someone else's answer
         assert_eq!(answer(&q, b"rovi-car", IP, &mut out), None);
-        assert_eq!(answer(&question(&["rovi-car", "local"], 1, 1), b"rovi-car", [0; 4], &mut out), None);
+        assert_eq!(
+            answer(
+                &question(&["rovi-car", "local"], 1, 1),
+                b"rovi-car",
+                [0; 4],
+                &mut out
+            ),
+            None
+        );
     }
 
     #[test]
@@ -125,7 +198,11 @@ mod tests {
         let mut out = [0u8; 128];
         let good = question(&["rovi-car", "local"], 1, 1);
         for cut in 0..good.len() {
-            assert_eq!(answer(&good[..cut], b"rovi-car", IP, &mut out), None, "cut {cut}");
+            assert_eq!(
+                answer(&good[..cut], b"rovi-car", IP, &mut out),
+                None,
+                "cut {cut}"
+            );
         }
         let mut ptr = std::vec![0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0xC0, 12, 0, 1, 0, 1]; // compression loop
         assert_eq!(answer(&ptr, b"rovi-car", IP, &mut out), None);
