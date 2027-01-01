@@ -17,8 +17,9 @@ import statistics
 import sys
 import time
 
-QUIET_K = 6.0   # motion threshold: this many standard deviations above the quiet mean...
+QUIET_K = 6.0   # motion threshold: this many (scaled) median absolute deviations above the quiet median...
 QUIET_MIN = 0.4  # ...and at least this far above it (grey levels), so a still scene has a sane threshold
+SUSTAIN = 3      # motion is this many consecutive frames over the threshold; a lone glitch frame scores twice
 
 
 def motion_scores(frames):
@@ -33,16 +34,17 @@ def motion_scores(frames):
 
 
 def threshold(quiet):
-    mean = statistics.fmean(quiet)
-    sd = statistics.pstdev(quiet)
-    return mean + max(QUIET_K * sd, QUIET_MIN)
+    med = statistics.median(quiet)
+    mad = 1.4826 * statistics.median(abs(x - med) for x in quiet)  # robust to the odd torn frame
+    return med + max(QUIET_K * mad, QUIET_MIN)
 
 
 def onset_latency(series, t_cmd, thr):
     """Seconds from the command to the first frame after it that shows motion; None if it never does."""
-    for t, score in series:
-        if t >= t_cmd and score > thr:
-            return t - t_cmd
+    after = [(t, s) for t, s in series if t >= t_cmd]
+    for i in range(len(after) - SUSTAIN + 1):
+        if all(s > thr for _, s in after[i:i + SUSTAIN]):
+            return after[i][0] - t_cmd
     return None
 
 
@@ -197,8 +199,16 @@ async def pulse(args):
     finally:
         await d.close()
         stop.set(); watcher.cancel()
-    frames = tap.frames
-    scores = motion_scores([decode_gray(j) for _, j in frames])
+    frames, grays, bad = [], [], 0
+    for t, j in tap.frames:
+        try:
+            grays.append(decode_gray(j))
+            frames.append((t, j))
+        except Exception:  # a torn JPEG from the camera; skip it
+            bad += 1
+    if bad:
+        print(f"skipped    {bad} undecodable frames")
+    scores = motion_scores(grays)
     series = [(t, s) for (t, _), s in zip(frames, scores)]
     quiet = [s for t, s in series[1:] if t < t_quiet_end]
     thr = threshold(quiet) if quiet else QUIET_MIN

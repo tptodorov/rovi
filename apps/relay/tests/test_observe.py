@@ -21,6 +21,16 @@ class AnalysisTests(unittest.TestCase):
     def test_threshold_has_a_floor_for_a_perfectly_still_scene(self):
         self.assertGreater(threshold([0.0, 0.0, 0.0]), 0.0)
 
+    def test_threshold_ignores_a_lone_glitch_frame_in_the_baseline(self):
+        quiet = [0.4, 0.4, 0.3, 33.5, 33.4, 0.4, 0.3, 0.4, 0.4, 0.3]
+        self.assertLess(threshold(quiet), 2.0)
+
+    def test_a_two_frame_glitch_is_not_motion(self):
+        s = [(i * 0.08, 0.4) for i in range(20)]
+        s[8] = (s[8][0], 33.5)
+        s[9] = (s[9][0], 33.4)
+        self.assertIsNone(onset_latency(s, t_cmd=0.0, thr=1.0))
+
     def test_onset_latency_is_the_first_moving_frame_after_the_command(self):
         s = self.series(1.0, 2.0)
         self.assertAlmostEqual(onset_latency(s, t_cmd=0.9, thr=1.0), 0.1, places=6)  # frame at t=1.0
