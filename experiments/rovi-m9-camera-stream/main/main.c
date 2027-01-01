@@ -17,6 +17,7 @@
 #include "led_strip.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 #include "freertos/event_groups.h"
 
 static const char *TAG = "cam";
@@ -40,7 +41,7 @@ static const char *TAG = "cam";
 #define PIN_PCLK 13
 
 #ifndef STREAM_CORE
-#define STREAM_CORE 1   // the stream server runs away from Wi-Fi, lwip and the control echo (core 0)
+#define STREAM_CORE 0   // capture owns core 1; the sender shares core 0 with Wi-Fi and lwip
 #endif
 #ifndef XCLK_RUN_MHZ
 #define XCLK_RUN_MHZ 24    // raised after init: the frame rate follows the clock (measured 10 MHz 5 fps, 20 MHz 11, 24 MHz 26; 27+ MHz stalls)
@@ -127,30 +128,51 @@ static esp_err_t cam_start(framesize_t fs, int q) {
 }
 
 // ---- HTTP ----
+// Capture/send split: one task keeps grabbing frames into a latest-frame slot while the stream handler sends the
+// previous one, so capture (~19 fps alone) is not serialised with the Wi-Fi send.
+#ifndef CAP_CORE
+#define CAP_CORE 1
+#endif
+enum { SLOT_MAX = 96 * 1024 };
+static uint8_t *g_slot[2]; static size_t g_slot_len[2]; static int g_cur = -1; static volatile uint32_t g_seq;
+static SemaphoreHandle_t g_mu; static volatile int g_clients; static volatile uint32_t g_cap, g_capmax_ms; static int64_t g_caplast;
+
+static void cap_task(void *arg) {
+    for (;;) {
+        if (g_clients <= 0) { vTaskDelay(pdMS_TO_TICKS(50)); continue; }
+        camera_fb_t *fb = esp_camera_fb_get();
+        if (!fb) { vTaskDelay(1); continue; }
+        { int64_t t = esp_timer_get_time(); if (g_caplast && (t - g_caplast) / 1000 > g_capmax_ms) g_capmax_ms = (t - g_caplast) / 1000; g_caplast = t; g_cap++; }
+        if (fb->len <= SLOT_MAX) {
+            xSemaphoreTake(g_mu, portMAX_DELAY);
+            int i = (g_cur + 1) & 1;
+            memcpy(g_slot[i], fb->buf, fb->len); g_slot_len[i] = fb->len; g_cur = i; g_seq++;
+            xSemaphoreGive(g_mu);
+        }
+        esp_camera_fb_return(fb);
+    }
+}
+
 static esp_err_t stream_h(httpd_req_t *r) {
     httpd_resp_set_type(r, "multipart/x-mixed-replace;boundary=frame");
     // One small write per frame part: Nagle plus delayed ACKs on a jittery link cost ~100 ms per extra write.
     int one = 1; setsockopt(httpd_req_to_sockfd(r), IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
-    enum { OUT_MAX = 96 * 1024 };
-    uint8_t *out = heap_caps_malloc(OUT_MAX, MALLOC_CAP_SPIRAM);   // header + JPEG in one chunk
-    char hdr[96]; int nofb = 0;
-    for (;;) {
-        camera_fb_t *fb = esp_camera_fb_get();
-        if (!fb) { if (++nofb > 20) break; continue; }
-        nofb = 0;
-        int n = snprintf(hdr, sizeof hdr, "\r\n--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n", (unsigned)fb->len);
-        esp_err_t e;
-        if (out && n + fb->len <= OUT_MAX) {
-            memcpy(out, hdr, n); memcpy(out + n, fb->buf, fb->len);
-            e = httpd_resp_send_chunk(r, (const char *)out, n + fb->len);
-        } else {
-            e = httpd_resp_send_chunk(r, hdr, n);
-            if (e == ESP_OK) e = httpd_resp_send_chunk(r, (const char *)fb->buf, fb->len);
-        }
-        g_frames++; g_bytes += fb->len;
-        esp_camera_fb_return(fb);
-        if (e != ESP_OK) break;
+    uint8_t *out = heap_caps_malloc(SLOT_MAX + 96, MALLOC_CAP_SPIRAM);   // header + JPEG in one chunk
+    if (!out) return ESP_FAIL;
+    char hdr[96]; uint32_t seen = g_seq; int idle = 0; esp_err_t e = ESP_OK;
+    g_clients++;
+    while (e == ESP_OK) {
+        if (g_seq == seen) { vTaskDelay(1); if (++idle > 3000) break; continue; }   // ~3 s without a frame: give up
+        idle = 0;
+        xSemaphoreTake(g_mu, portMAX_DELAY);
+        seen = g_seq; size_t len = g_slot_len[g_cur];
+        int n = snprintf(hdr, sizeof hdr, "\r\n--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %u\r\n\r\n", (unsigned)len);
+        memcpy(out, hdr, n); memcpy(out + n, g_slot[g_cur], len);
+        xSemaphoreGive(g_mu);
+        e = httpd_resp_send_chunk(r, (const char *)out, n + len);
+        g_frames++; g_bytes += len;
     }
+    g_clients--;
     free(out);
     return ESP_OK;
 }
@@ -162,6 +184,37 @@ static esp_err_t snap_h(httpd_req_t *r) {
     esp_camera_fb_return(fb);
     return e;
 }
+// Capture-only rate: grab frames for ?ms= (default 5000) without sending them. Stop other stream clients first.
+static esp_err_t bench_h(httpd_req_t *r) {
+    char q[32], v[12]; int ms = 5000;
+    if (httpd_req_get_url_query_str(r, q, sizeof q) == ESP_OK && httpd_query_key_value(q, "ms", v, sizeof v) == ESP_OK) ms = atoi(v);
+    int64_t t0 = esp_timer_get_time(), last = t0; int n = 0, worst = 0; long bytes = 0;
+    while (esp_timer_get_time() - t0 < (int64_t)ms * 1000) {
+        camera_fb_t *fb = esp_camera_fb_get();
+        if (!fb) continue;
+        int64_t now = esp_timer_get_time(); if (n && now - last > worst) worst = (int)(now - last); last = now;
+        n++; bytes += fb->len; esp_camera_fb_return(fb);
+    }
+    char out[96]; int len = snprintf(out, sizeof out, "frames=%d fps=%.1f worst_gap_ms=%d avg_bytes=%ld core=%d\n", n, n * 1e6 / (double)(esp_timer_get_time() - t0), worst / 1000, n ? bytes / n : 0, xPortGetCoreID());
+    return httpd_resp_send(r, out, len);
+}
+
+// Link test: send ?kb= KiB (default 1024) in ?chunk= byte writes (default 13000, about one frame) as fast as the socket takes them.
+static esp_err_t blob_h(httpd_req_t *r) {
+    char q[48], v[12]; int kb = 1024, chunk = 13000;
+    if (httpd_req_get_url_query_str(r, q, sizeof q) == ESP_OK) {
+        if (httpd_query_key_value(q, "kb", v, sizeof v) == ESP_OK) kb = atoi(v);
+        if (httpd_query_key_value(q, "chunk", v, sizeof v) == ESP_OK) chunk = atoi(v);
+    }
+    if (chunk < 1 || chunk > 65536) chunk = 13000;
+    int one = 1; setsockopt(httpd_req_to_sockfd(r), IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+    uint8_t *b = calloc(1, chunk);
+    for (long left = (long)kb * 1024; left > 0 && b; left -= chunk)
+        if (httpd_resp_send_chunk(r, (const char *)b, left < chunk ? left : chunk) != ESP_OK) break;
+    free(b);
+    return httpd_resp_send_chunk(r, NULL, 0);
+}
+
 static esp_err_t status_h(httpd_req_t *r) {
     sensor_t *s = esp_camera_sensor_get();
     char b[384];
@@ -170,10 +223,10 @@ static esp_err_t status_h(httpd_req_t *r) {
     wifi_ps_type_t ps = 0; esp_wifi_get_ps(&ps);
     int8_t txp = 0; esp_wifi_get_max_tx_power(&txp);
     int n = snprintf(b, sizeof b, "{\"pid\":\"0x%x\",\"frames\":%u,\"bytes\":%u,\"udp_frames\":%u,\"heap\":%u,\"psram\":%u,"
-        "\"rssi\":%d,\"chan\":%d,\"bw\":%d,\"ps\":%d,\"txp\":%d}",
+        "\"rssi\":%d,\"chan\":%d,\"bw\":%d,\"ps\":%d,\"txp\":%d,\"cap\":%u,\"cap_max_ms\":%u}",
         s ? s->id.PID : 0, (unsigned)g_frames, (unsigned)g_bytes, (unsigned)g_udp_frames,
         (unsigned)esp_get_free_heap_size(), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
-        ap.rssi, ap.primary, (int)bw, (int)ps, (int)txp);
+        ap.rssi, ap.primary, (int)bw, (int)ps, (int)txp, (unsigned)g_cap, (unsigned)g_capmax_ms);
     httpd_resp_set_type(r, "application/json");
     return httpd_resp_send(r, b, n);
 }
@@ -229,8 +282,10 @@ static void http_start(void) {
         {.uri = "/snapshot", .method = HTTP_GET, .handler = snap_h},
         {.uri = "/status", .method = HTTP_GET, .handler = status_h},
         {.uri = "/set", .method = HTTP_GET, .handler = set_h},
+        {.uri = "/bench", .method = HTTP_GET, .handler = bench_h},
+        {.uri = "/blob", .method = HTTP_GET, .handler = blob_h},
     };
-    for (int i = 0; i < 3; i++) httpd_register_uri_handler(h, &u[i]);
+    for (int i = 0; i < 5; i++) httpd_register_uri_handler(h, &u[i]);
 }
 
 // ---- UDP: any datagram on UDP_PORT makes the sender the peer; frames go out as header(12 B)+<=1200 B chunks ----
@@ -306,7 +361,7 @@ void app_main(void) {
     wifi_start();
     mdns_init(); mdns_hostname_set("rovi-cam");
     xTaskCreatePinnedToCore(echo_task, "echo", 3072, NULL, 10, NULL, 0);   // control-priority task, stays up even if the camera fails
-    if (e == ESP_OK) { http_start(); xTaskCreatePinnedToCore(udp_task, "udp", 6144, NULL, 5, NULL, 1); }
+    if (e == ESP_OK) { g_mu = xSemaphoreCreateMutex(); g_slot[0] = heap_caps_malloc(SLOT_MAX, MALLOC_CAP_SPIRAM); g_slot[1] = heap_caps_malloc(SLOT_MAX, MALLOC_CAP_SPIRAM); xTaskCreatePinnedToCore(cap_task, "cap", 3072, NULL, 6, NULL, CAP_CORE); http_start(); xTaskCreatePinnedToCore(udp_task, "udp", 6144, NULL, 5, NULL, 1); }
     uint32_t last = 0;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(5000));

@@ -53,3 +53,14 @@ Reading: video adds tens of ms of control jitter and, with the UDP stream, occas
 ## Green LED (2026-12-31)
 
 * Not controllable from firmware: an all-zero WS2812 frame on GPIO48 and a high/low sweep of every free GPIO (1, 2, 6, 7, 13, 14, 21, 38-42, 47, 48; 2-3 s per level, two passes) changed nothing. It is a hard-wired power LED. To save its few mA, cover it or remove the LED or its series resistor.
+
+## Two-core pipeline (2027-01-01)
+
+Question: does using both cores help? Yes, and it was the missing piece. Everything before (TCP, Wi-Fi, frame size, exposure) was noise around this.
+
+* `/bench?ms=5000` (grabs frames on the board, sends nothing): **19 fps**. `/blob?kb=1024` (raw send): 1.7 MB/s, so 13 KB takes ~8 ms. Neither the sensor path nor the link was the limit.
+* The stream itself ran exactly **12.5 fps** (80 ms) whatever the size. With a counter inside a capture task (`/status` `cap`) the capture itself was 12.7 fps while streaming: the stream server and the camera shared core 1 and slowed each other.
+* Fix: a capture task on core 1 copies each JPEG into a latest-frame slot (mutex, two PSRAM slots); the stream server runs on core 0 with Wi-Fi/lwip and sends the newest slot. Result through the relay: 10.7, 17.8, 22.1, 22.1, 17.4 fps (p50 41 ms in the fast mode), up from a constant 12.5.
+* Still bistable: a run is either ~40 ms per frame or ~80 ms. `fb_count` 3 is worse (locked at 80 ms); 2 stays. Untried: capture task priority, `GRAB_WHEN_EMPTY`.
+* The laptop over the tailnet (HTTPS through the relay) still sees ~7 fps with p95 ~200 ms; that path is a separate limit.
+* `/bench` and `/blob` stay in the spike as measurement endpoints.
