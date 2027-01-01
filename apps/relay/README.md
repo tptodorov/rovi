@@ -58,3 +58,13 @@ ROVI_SIMCAR=1 nix-shell --run 'python3 -m unittest apps.relay.tests.test_simcar 
 Host evidence: [evidence/2026-12-27-host-run.md](evidence/2026-12-27-host-run.md). Not yet
 measured: blackbox deploy, tailnet latency (targets: control RTT p95 < 150 ms, video
 glass-to-glass < 500 ms), DERP fallback, motors on the moving car.
+
+## Observing the physical car
+
+`apps/relay/observe.py` drives the relay like the page does and measures command-to-pixel latency with the camera watching the car (car on a stand, wheels off the ground):
+
+```sh
+nix-shell --run 'python3 -m apps.relay.observe pulse http://127.0.0.1:8080 --trials 8'
+```
+
+It reports video fps and gaps, the browser-side `cmd` ping, motion onset after each command and motion release after each stop. Pure analysis is unit-tested (`tests/test_observe.py`).

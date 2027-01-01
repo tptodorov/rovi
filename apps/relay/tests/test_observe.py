@@ -1,0 +1,47 @@
+import unittest
+
+from apps.relay.observe import motion_scores, onset_latency, release_latency, threshold
+
+
+class AnalysisTests(unittest.TestCase):
+    def series(self, still_until, moving_until, n=60, dt=0.05):
+        """(t, score): quiet, then motion, then quiet again."""
+        out = []
+        for i in range(n):
+            t = i * dt
+            out.append((t, 8.0 if still_until <= t < moving_until else 0.2 + (i % 3) * 0.05))
+        return out
+
+    def test_threshold_sits_above_the_quiet_noise(self):
+        quiet = [0.2, 0.25, 0.3, 0.2, 0.25]
+        thr = threshold(quiet)
+        self.assertGreater(thr, max(quiet))
+        self.assertLess(thr, 2.0)
+
+    def test_threshold_has_a_floor_for_a_perfectly_still_scene(self):
+        self.assertGreater(threshold([0.0, 0.0, 0.0]), 0.0)
+
+    def test_onset_latency_is_the_first_moving_frame_after_the_command(self):
+        s = self.series(1.0, 2.0)
+        self.assertAlmostEqual(onset_latency(s, t_cmd=0.9, thr=1.0), 0.1, places=6)  # frame at t=1.0
+
+    def test_motion_before_the_command_is_not_counted(self):
+        s = self.series(0.2, 0.5)
+        self.assertIsNone(onset_latency(s, t_cmd=1.0, thr=1.0))
+
+    def test_release_latency_is_the_first_of_two_quiet_frames_after_the_stop(self):
+        s = self.series(1.0, 2.0)
+        self.assertAlmostEqual(release_latency(s, t_stop=1.9, thr=1.0), 0.1, places=6)  # quiet from t=2.0
+
+    def test_release_is_none_if_it_never_settles(self):
+        s = self.series(0.0, 99.0)
+        self.assertIsNone(release_latency(s, t_stop=1.0, thr=1.0))
+
+    def test_motion_scores_are_the_mean_absolute_difference_between_consecutive_frames(self):
+        frames = [[0, 0, 0, 0], [0, 0, 0, 0], [4, 4, 0, 0]]
+        scores = motion_scores(frames)
+        self.assertEqual(scores, [0.0, 0.0, 2.0])
+
+
+if __name__ == "__main__":
+    unittest.main()
