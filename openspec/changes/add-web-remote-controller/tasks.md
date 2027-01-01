@@ -29,7 +29,7 @@ Behaviour approved by Todor on 2026-12-27; accepted for host implementation the 
 
 ## 6. Deployment (needs Todor's go)
 
-- [ ] 6.1 Add the NixOS service module for blackbox in `~/mycfg` and `tailscale serve`; set the allow-list. Check: `nix flake check` and a service start on blackbox without a car connected.
+- [x] 6.1 Add the NixOS service module for blackbox in `~/mycfg` and `tailscale serve`; set the allow-list. Check: `nix flake check` and a service start on blackbox without a car connected. Done: `~/mycfg` PR #74, `rovi-relay` system service and `rovi-blackbox` tailnet node on blackbox (simulated car, real camera by name), `https://rovi-blackbox.tail12b35b.ts.net/`.
 
 ## 7. Physical evidence (each needs Todor's go)
 
