@@ -213,6 +213,14 @@ async def pulse(args):
     print(f"release    {percentiles(off)}   stop -> first settled frame")
     for i, (a, b) in enumerate(zip(on, off), 1):
         print(f"  trial {i}: onset {'-' if a is None else f'{a*1000:.0f} ms'}  release {'-' if b is None else f'{b*1000:.0f} ms'}")
+    if args.dump:
+        import os
+        os.makedirs(args.dump, exist_ok=True)
+        for i, ((t, j), sc) in enumerate(zip(frames, scores)):
+            with open(f"{args.dump}/{i:04d}_{t - frames[0][0]:.3f}_{sc:.1f}.jpg", "wb") as f:
+                f.write(j)
+        with open(f"{args.dump}/marks.txt", "w") as f:
+            f.write("".join(f"cmd {c - frames[0][0]:.3f} stop {s - frames[0][0]:.3f}\n" for c, s in marks))
     if args.csv:
         with open(args.csv, "w") as f:
             f.write("t,score\n" + "".join(f"{t:.4f},{s:.3f}\n" for t, s in series))
@@ -266,6 +274,7 @@ def main(argv=None):
     q.add_argument("--hold", type=float, default=0.8, help="seconds of each pulse")
     q.add_argument("--gap", type=float, default=1.5, help="seconds between pulses")
     q.add_argument("--csv", help="write the motion series here")
+    q.add_argument("--dump", help="save every frame (name: index_time_score.jpg) and marks.txt here")
     e = sub.add_parser("echo", help="UDP echo round trips to the car, disarmed")
     e.add_argument("car", help="host:port, e.g. rovi-car.local:7777")
     e.add_argument("--count", type=int, default=200)
