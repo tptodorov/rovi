@@ -2,7 +2,9 @@ import { createHold } from './hold.js';
 
 const $ = id => document.getElementById(id);
 const VIDEO_GATE_MS = 1000;
+const VIDEO_STALL_MS = 3000;  // the relay has had no new frame for this long: open the stream again
 let pc = null, ctl = null, cmd = null, seq = 0, last = null, armed = false, pingId = 0, pingAt = new Map(), linkRtt = null;
+let wantConnected = false, retryTimer = null, retryN = 0, reloading = false;
 const down = new Set();
 let held = null;  // the one button currently driving
 
@@ -29,6 +31,26 @@ function refresh() {
   $('path').textContent = s?.path ?? '–';
   $('rejected').textContent = s?.rejected ?? 0;
   $('no-video').hidden = !connected || (s?.video_age_ms != null && s.video_age_ms <= VIDEO_GATE_MS);
+  if (connected && s?.video_age_ms > VIDEO_STALL_MS) reloadVideo();
+}
+
+// The stream is swapped only once the new one shows a frame, so the last frame stays up through any drop.
+function watchVideo(img) { img.onerror = () => setTimeout(reloadVideo, 1000); }
+function reloadVideo() {
+  if (reloading) return;
+  reloading = true;
+  const old = $('video'), next = old.cloneNode(false);
+  const end = retry => { clearTimeout(timer); next.onload = next.onerror = null; reloading = false; if (retry) setTimeout(reloadVideo, 2000); };
+  const timer = setTimeout(() => { next.removeAttribute('src'); end(true); }, 5000);
+  next.onload = () => { old.replaceWith(next); watchVideo(next); end(false); };
+  next.onerror = () => end(wantConnected);
+  next.src = `video?${Date.now()}`;
+}
+
+// Once connected, a lost session comes back by itself (disarmed: arming stays a deliberate act).
+function scheduleReconnect() {
+  if (!wantConnected || document.hidden || retryTimer) return;
+  retryTimer = setTimeout(() => { retryTimer = null; connect(true); }, Math.min(500 * 2 ** retryN++, 5000));
 }
 
 function onCmd(event) {
@@ -48,12 +70,15 @@ function teardown() {
   hold.release(); down.clear(); held = null; armed = false;
   try { pc?.close(); } catch {}
   pc = ctl = cmd = null; linkRtt = null; pingAt.clear(); $('link').textContent = '–';
-  $('video').removeAttribute('src');
+  if (!wantConnected) $('video').removeAttribute('src');  // while reconnecting the last frame stays
   phase('disconnected');
+  scheduleReconnect();
 }
 
-async function connect() {
-  phase('connecting'); say('');
+async function connect(auto = false) {
+  if (['connecting', 'connected'].includes(document.body.dataset.phase)) return;
+  clearTimeout(retryTimer); retryTimer = null;
+  phase('connecting'); say(auto ? 'Reconnecting…' : '');
   try {
     pc = new RTCPeerConnection({ iceServers: [] });
     ctl = pc.createDataChannel('ctl', { ordered: false, maxRetransmits: 0 });
@@ -64,6 +89,7 @@ async function connect() {
     await pc.setLocalDescription(await pc.createOffer());
     const res = await fetch('offer', { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ type: pc.localDescription.type, sdp: pc.localDescription.sdp }) });
+    if (res.status === 401 || res.status === 403) { wantConnected = false; throw new Error('Not signed in'); }
     if (res.status === 409) throw new Error('Another operator is connected');
     if (!res.ok) throw new Error(`Relay refused (${res.status})`);
     await pc.setRemoteDescription(await res.json());
@@ -72,8 +98,10 @@ async function connect() {
       const check = () => { if (ctl.readyState === 'open' && cmd.readyState === 'open') { clearTimeout(t); ok(); } };
       ctl.onopen = cmd.onopen = check; check();
     });
-    $('video').src = `video?${Date.now()}`;
+    if ($('video').getAttribute('src')) reloadVideo(); else { $('video').src = `video?${Date.now()}`; watchVideo($('video')); }
+    wantConnected = true; retryN = 0;
     phase('connected');
+    if (auto) say('Reconnected. Arm to drive.');
   } catch (error) {
     say(error.message); teardown();
   }
@@ -100,7 +128,10 @@ for (const button of document.querySelectorAll('.pad button')) {
 setInterval(() => {
   if (down.size === 1 && held && hold.active) hold.press(vectorOf(held));
 }, 100);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { down.clear(); held = null; hold.hide(); } });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { down.clear(); held = null; hold.hide(); }
+  else if (wantConnected && document.body.dataset.phase === 'disconnected') { retryN = 0; scheduleReconnect(); }
+});
 window.addEventListener('blur', () => { down.clear(); held = null; hold.hide(); });
 
 $('connect').addEventListener('click', connect);

@@ -210,3 +210,88 @@ test('buttons hold no selectable text: labels are generated content with an aria
     expect(b.shown, `${b.id} visible label`).not.toMatch(/^(none|normal)$/);
   }
 });
+
+// --- the last frame stays; the stream and the session come back by themselves ---
+
+const GIF = Buffer.from('R0lGODlhAQABAIAAAAUEBAAAACwAAAAAAQABAAACAkQBADs=', 'base64');
+
+test('a stalled video never hides the last frame: the badge is a small corner tag', async ({ page }) => {
+  await open(page);
+  await status(page, { video_age_ms: 1500 });
+  const badge = page.locator('#no-video');
+  await expect(badge).toBeVisible();
+  const [b, v] = await Promise.all([badge.boundingBox(), page.locator('.video').boundingBox()]);
+  expect(b.width * b.height).toBeLessThan(v.width * v.height * 0.1);
+  expect(await badge.evaluate(e => getComputedStyle(e).pointerEvents)).toBe('none');
+});
+
+test('a stalled stream is reloaded while the last frame stays on screen', async ({ page }) => {
+  let requests = 0;
+  await page.addInitScript(FAKE);
+  await page.route('**/offer', route => route.fulfill({ json: { type: 'answer', sdp: 'fake' } }));
+  await page.route('**/whoami', route => route.fulfill({ json: { login: 'todor@example.com' } }));
+  await page.route('**/video*', route => ++requests === 1
+    ? route.fulfill({ contentType: 'image/gif', body: GIF }) : route.fulfill({ status: 204 }));
+  await page.goto('/');
+  await page.locator('#connect').click();
+  await expect(page.locator('body')).toHaveAttribute('data-phase', 'connected');
+  await expect.poll(() => page.locator('#video').evaluate(i => i.complete && i.naturalWidth)).toBe(1);
+  await status(page, { video_age_ms: 4000 });
+  await expect.poll(() => requests).toBeGreaterThanOrEqual(2);
+  const img = page.locator('#video');
+  expect(await img.evaluate(i => i.complete && i.naturalWidth)).toBe(1);  // the reload failed; the old frame is still shown
+});
+
+test('a finished stream is retried', async ({ page }) => {
+  let requests = 0;
+  await page.addInitScript(FAKE);
+  await page.route('**/offer', route => route.fulfill({ json: { type: 'answer', sdp: 'fake' } }));
+  await page.route('**/whoami', route => route.fulfill({ json: { login: 'todor@example.com' } }));
+  await page.route('**/video*', route => { requests++; return route.fulfill({ status: 204 }); });
+  await page.goto('/');
+  await page.locator('#connect').click();
+  await expect.poll(() => requests, { timeout: 8000 }).toBeGreaterThanOrEqual(3);
+});
+
+test('after a connection was made, a lost session reconnects by itself', async ({ page }) => {
+  let offers = 0;
+  await open(page);
+  await page.route('**/offer', route => { offers++; return route.fulfill({ json: { type: 'answer', sdp: 'fake' } }); });
+  await page.evaluate(() => fake.channels.cmd.push({ t: 'ended', reason: 'idle' }));
+  await expect(page.locator('body')).toHaveAttribute('data-phase', 'connected', { timeout: 8000 });
+  expect(offers).toBe(1);
+  await expect(page.locator('#message')).toContainText('Arm to drive');  // a new session is disarmed
+  await expect(page.locator('#arm')).toBeEnabled();
+});
+
+test('a relay that is unreachable is retried until it answers', async ({ page }) => {
+  let offers = 0;
+  await open(page);
+  await page.route('**/offer', route => ++offers < 3
+    ? route.fulfill({ status: 503 }) : route.fulfill({ json: { type: 'answer', sdp: 'fake' } }));
+  await page.evaluate(() => fake.channels.cmd.close());
+  await expect(page.locator('body')).toHaveAttribute('data-phase', 'connected', { timeout: 12000 });
+  expect(offers).toBe(3);
+});
+
+test('a first connect that fails is not retried', async ({ page }) => {
+  let offers = 0;
+  await page.addInitScript(FAKE);
+  await page.route('**/offer', route => { offers++; return route.fulfill({ status: 503 }); });
+  await page.route('**/video*', route => route.fulfill({ status: 204 }));
+  await page.route('**/whoami', route => route.fulfill({ json: { login: 'todor@example.com' } }));
+  await page.goto('/');
+  await page.locator('#connect').click();
+  await page.waitForTimeout(2500);
+  expect(offers).toBe(1);
+});
+
+test('a refused sign-in stops the reconnecting', async ({ page }) => {
+  let offers = 0;
+  await open(page);
+  await page.route('**/offer', route => { offers++; return route.fulfill({ status: 403 }); });
+  await page.evaluate(() => fake.channels.cmd.close());
+  await page.waitForTimeout(3000);
+  expect(offers).toBe(1);
+  await expect(page.locator('body')).toHaveAttribute('data-phase', 'disconnected');
+});
