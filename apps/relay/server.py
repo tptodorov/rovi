@@ -96,6 +96,7 @@ class Config:
 class WebSession:
     def __init__(self, pc):
         self.pc, self.ctl, self.cmd, self.opened, self.heard = pc, None, None, False, 0
+        self.link_rtt_ms = None  # browser-measured ping round trip, as the page last reported it
         self.created = time.monotonic_ns() // 1_000_000
 
 
@@ -173,6 +174,9 @@ class Relay:
             return
         now = self.clock()
         if msg.get("t") == "ping":
+            rtt = msg.get("rtt")
+            if isinstance(rtt, (int, float)) and not isinstance(rtt, bool) and 0 <= rtt < 60000:
+                sess.link_rtt_ms = rtt
             self.send(sess, {"t": "pong", "id": msg.get("id")})
             return
         for note in self.car.apply(now, self.machine.on_command(now, msg)):
@@ -184,6 +188,7 @@ class Relay:
         return {"t": "status", "state": self.machine.state, "rtt_ms": self.car.rtt_ms, "rejected": self.machine.rejected,
                 "video_age_ms": None if self.store.latest is None else now - self.store.latest[0],
                 "car": None if car is None else {"state": car.state, "reason": car.reason, "error": car.error},
+                "link_rtt_ms": self.session.link_rtt_ms if self.session else None,
                 "path": None}
 
     async def ticker(self):
