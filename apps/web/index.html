@@ -11,7 +11,7 @@
     <header>
       <h1>Rovi</h1>
       <span class="who" id="user" title="Signed in as"></span>
-      <button id="connect">Connect</button>
+      <button id="connect" data-label="Connect" aria-label="Connect"></button>
     </header>
     <section class="video">
       <img id="video" alt="Camera feed" draggable="false">
@@ -29,18 +29,18 @@
     </section>
     <p id="message" role="status"></p>
     <section class="pad" aria-label="Drive">
-      <button id="ccw" data-v="wz:1">⟲</button>
-      <button id="forward" data-v="vx:1">▲</button>
-      <button id="cw" data-v="wz:-1">⟳</button>
-      <button id="left" data-v="vy:1">◀</button>
-      <button id="backward" data-v="vx:-1">▼</button>
-      <button id="right" data-v="vy:-1">▶</button>
+      <button id="ccw" data-v="wz:1" data-label="⟲" aria-label="Rotate left"></button>
+      <button id="forward" data-v="vx:1" data-label="▲" aria-label="Forward"></button>
+      <button id="cw" data-v="wz:-1" data-label="⟳" aria-label="Rotate right"></button>
+      <button id="left" data-v="vy:1" data-label="◀" aria-label="Strafe left"></button>
+      <button id="backward" data-v="vx:-1" data-label="▼" aria-label="Backward"></button>
+      <button id="right" data-v="vy:-1" data-label="▶" aria-label="Strafe right"></button>
     </section>
     <section class="actions">
-      <button id="arm" disabled>Arm</button>
-      <button id="stop">STOP</button>
-      <button id="mode-home" disabled>Home Wi-Fi</button>
-      <button id="mode-car" disabled>Car Wi-Fi</button>
+      <button id="arm" disabled data-label="Arm" aria-label="Arm"></button>
+      <button id="stop" data-label="STOP" aria-label="STOP"></button>
+      <button id="mode-home" disabled data-label="Home Wi-Fi" aria-label="Home Wi-Fi"></button>
+      <button id="mode-car" disabled data-label="Car Wi-Fi" aria-label="Car Wi-Fi"></button>
     </section>
   </main>
   <script type="module" src="app.js?v=3"></script>
