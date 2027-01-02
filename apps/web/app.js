@@ -2,7 +2,7 @@ import { createHold } from './hold.js';
 
 const $ = id => document.getElementById(id);
 const VIDEO_GATE_MS = 1000;
-let pc = null, ctl = null, cmd = null, seq = 0, last = null, armed = false, pingId = 0;
+let pc = null, ctl = null, cmd = null, seq = 0, last = null, armed = false, pingId = 0, pingAt = new Map(), linkRtt = null;
 const down = new Set();
 let held = null;  // the one button currently driving
 
@@ -32,6 +32,10 @@ function refresh() {
 function onCmd(event) {
   const msg = JSON.parse(event.data);
   if (msg.t === 'status') { last = msg; armed = msg.state === 'armed'; }
+  else if (msg.t === 'pong') {  // browser to relay round trip, reported with the next ping so the relay can log it
+    const sent = pingAt.get(msg.id);
+    if (sent !== undefined) { linkRtt = Math.round((performance.now() - sent) * 10) / 10; pingAt.delete(msg.id); $('link').textContent = `${Math.round(linkRtt)} ms`; }
+  }
   else if (msg.t === 'state') { armed = msg.state === 'armed'; if (last) last.state = msg.state; if (msg.reason) say(`Disarmed: ${msg.reason}`); }
   else if (msg.t === 'refused') say(`Refused ${msg.cmd}: ${msg.reason}`);
   else if (msg.t === 'ended') { say(`Session ended: ${msg.reason}`); teardown(); }
@@ -41,7 +45,7 @@ function onCmd(event) {
 function teardown() {
   hold.release(); down.clear(); held = null; armed = false;
   try { pc?.close(); } catch {}
-  pc = ctl = cmd = null;
+  pc = ctl = cmd = null; linkRtt = null; pingAt.clear(); $('link').textContent = '–';
   $('video').removeAttribute('src');
   phase('disconnected');
 }
@@ -102,7 +106,12 @@ $('arm').addEventListener('click', () => sendCmd({ t: 'arm' }));
 $('stop').addEventListener('click', () => { hold.release(); sendCmd({ t: 'stop' }); });
 $('mode-home').addEventListener('click', () => sendCmd({ t: 'mode', mode: 'home' }));
 $('mode-car').addEventListener('click', () => sendCmd({ t: 'mode', mode: 'car' }));
-setInterval(() => sendCmd({ t: 'ping', id: ++pingId }), 1000);  // also the relay's liveness signal
+setInterval(() => {  // also the relay's liveness signal
+  const id = ++pingId;
+  pingAt.set(id, performance.now());
+  pingAt.delete(id - 20);  // lost pongs are not kept
+  sendCmd(linkRtt === null ? { t: 'ping', id } : { t: 'ping', id, rtt: linkRtt });
+}, 1000);
 window.addEventListener('pagehide', () => { hold.release(); try { pc?.close(); } catch {} });
 refresh();
 

@@ -147,3 +147,17 @@ test('says so when the identity cannot be read', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('#user')).toHaveText('not signed in');
 });
+
+test('measures the ping round trip, shows it and reports it with the next ping', async ({ page }) => {
+  await open(page);
+  const pings = () => page.evaluate(() => fake.sent.cmd.filter(m => m.t === 'ping'));
+  await expect.poll(async () => (await pings()).length, { timeout: 3000 }).toBeGreaterThan(0);
+  expect((await pings())[0].rtt).toBeUndefined();  // nothing measured yet
+  await page.waitForTimeout(60);
+  await page.evaluate(() => fake.channels.cmd.push({ t: 'pong', id: fake.sent.cmd.filter(m => m.t === 'ping')[0].id }));
+  await expect(page.locator('#link')).toHaveText(/^\d+ ms$/);
+  await expect.poll(async () => (await pings()).some(m => m.rtt !== undefined), { timeout: 3000 }).toBe(true);
+  const rtt = (await pings()).find(m => m.rtt !== undefined).rtt;
+  expect(rtt).toBeGreaterThanOrEqual(50);
+  expect(rtt).toBeLessThan(1500);
+});

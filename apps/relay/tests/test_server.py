@@ -354,6 +354,24 @@ class ServerTests(unittest.IsolatedAsyncioTestCase):
         ok = await until(lambda: any(m.get("t") == "status" and m.get("rejected", 0) >= 1 and m.get("rtt_ms") is not None for m in c.msgs), 5)
         self.assertTrue(ok, c.msgs[-3:])
 
+    async def test_status_carries_the_round_trip_the_page_reports_with_its_ping(self):
+        c = await self.client()
+        self.assertIsNone(self.relay.status()["link_rtt_ms"])
+        c.send_cmd(t="ping", id=1, rtt=37.5)
+        self.assertTrue(await until(lambda: self.relay.status()["link_rtt_ms"] == 37.5))
+        c.send_cmd(t="ping", id=2, rtt="junk")  # not a number: keep the last good value
+        c.send_cmd(t="ping", id=3)
+        await asyncio.sleep(0.2)
+        self.assertEqual(self.relay.status()["link_rtt_ms"], 37.5)
+
+    async def test_the_reported_round_trip_is_gone_when_the_session_ends(self):
+        c = await self.client()
+        c.send_cmd(t="ping", id=1, rtt=12)
+        self.assertTrue(await until(lambda: self.relay.status()["link_rtt_ms"] == 12))
+        await c.close()
+        self.assertTrue(await until(lambda: self.relay.session is None))
+        self.assertIsNone(self.relay.status()["link_rtt_ms"])
+
 
 if __name__ == "__main__":
     unittest.main()
