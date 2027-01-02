@@ -103,3 +103,23 @@ class ClosedSession(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0)  # let the cancellations land
         self.assertTrue(d._tick.cancelled() or d._tick.done())
         self.assertTrue(d._ping.cancelled() or d._ping.done())
+
+
+class StandVerdictTests(unittest.TestCase):
+    def test_a_scenario_passes_when_the_wheels_settle_within_the_limit(self):
+        from apps.relay.stand import verdict
+        self.assertEqual(verdict(motion_before=True, settle_s=0.4, limit_s=1.0)[0], "PASS")
+
+    def test_slow_settling_fails_and_says_how_slow(self):
+        from apps.relay.stand import verdict
+        result, why = verdict(motion_before=True, settle_s=1.6, limit_s=1.0)
+        self.assertEqual(result, "FAIL")
+        self.assertIn("1600", why)
+
+    def test_never_settling_fails(self):
+        from apps.relay.stand import verdict
+        self.assertEqual(verdict(motion_before=True, settle_s=None, limit_s=1.0)[0], "FAIL")
+
+    def test_no_motion_before_the_trigger_means_the_run_proves_nothing(self):
+        from apps.relay.stand import verdict
+        self.assertEqual(verdict(motion_before=False, settle_s=0.1, limit_s=1.0)[0], "INVALID")

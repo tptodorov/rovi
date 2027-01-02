@@ -104,11 +104,11 @@ def decode_gray(jpeg, size=(160, 120)):
     return np.asarray(Image.open(io.BytesIO(jpeg)).convert("L").resize(size))
 
 
-async def watch(base, tap, stop, headers):
+async def watch(base, tap, stop, headers, path="/video"):
     import aiohttp
     from apps.relay.video import _frames
     async with aiohttp.ClientSession(headers=headers, timeout=aiohttp.ClientTimeout(total=None, sock_read=5)) as s:
-        async with s.get(base + "/video") as r:
+        async with s.get(base + path) as r:
             await _frames(r.content, tap, lambda: int(time.monotonic() * 1000), lambda *_: None)
 
 
