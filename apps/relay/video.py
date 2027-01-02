@@ -76,9 +76,9 @@ async def pull(url, store, clock, on_frame, stop, retry_s=1.0):
             try:
                 async with session.get(url) as resp:
                     await _frames(resp.content, store, clock, on_frame)
-            except (aiohttp.ClientError, asyncio.TimeoutError, ConnectionError, ValueError, asyncio.IncompleteReadError) as exc:
+            except Exception as exc:  # the puller must never die: a dead task leaves the video stale until restart, silently
                 if not failing:  # once per outage, not once per retry
-                    LOG.warning("camera stream failed: %s", exc)
+                    LOG.warning("camera stream failed: %r", exc)
                 failing = True
             else:
                 failing = False

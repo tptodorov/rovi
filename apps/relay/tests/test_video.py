@@ -117,6 +117,31 @@ class PullTests(unittest.IsolatedAsyncioTestCase):
             await p.close()
 
 
+class PullSurvivalTests(unittest.IsolatedAsyncioTestCase):
+    async def test_puller_survives_an_unexpected_error_and_reconnects(self):
+        async def script(resp, n):
+            await resp.write(part(jpeg(n)))
+            await asyncio.sleep(10)
+        calls = []
+
+        def on_frame(_):
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("bug in a frame callback")
+
+        async with Camera(script) as cam:
+            store, stop = VideoStore(), asyncio.Event()
+            task = asyncio.create_task(pull(cam.url, store, clock, on_frame, stop))
+            end = time.monotonic() + 5
+            while time.monotonic() < end and not (store.latest and store.latest[1] == jpeg(2)):
+                await asyncio.sleep(0.02)
+            alive = not task.done()
+            stop.set(); task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            self.assertTrue(alive, "the puller task died")
+            self.assertEqual(store.latest[1], jpeg(2))
+
+
 class ServeTests(unittest.IsolatedAsyncioTestCase):
     async def serve(self, store):
         app = web.Application()
