@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rovi remote</title>
+  <link rel="stylesheet" href="style.css?v=2">
+</head>
+<body data-phase="disconnected">
+  <main>
+    <header>
+      <h1>Rovi remote</h1>
+      <span class="who" id="user" title="Signed in as"></span>
+      <button id="connect">Connect</button>
+    </header>
+    <section class="video">
+      <img id="video" alt="Camera feed">
+      <div id="no-video" hidden>No video</div>
+    </section>
+    <section id="readout" aria-live="polite">
+      <span id="label" hidden>Last reported:</span>
+      <span>State <b id="state">–</b></span>
+      <span>RTT <b id="rtt">–</b></span>
+      <span>Video age <b id="age">–</b></span>
+      <span>Car <b id="car">–</b></span>
+      <span>Path <b id="path">–</b></span>
+      <span>Dropped <b id="rejected">0</b></span>
+    </section>
+    <p id="message" role="status"></p>
+    <section class="pad" aria-label="Drive">
+      <button id="ccw" data-v="wz:1">⟲</button>
+      <button id="forward" data-v="vx:1">▲</button>
+      <button id="cw" data-v="wz:-1">⟳</button>
+      <button id="left" data-v="vy:1">◀</button>
+      <button id="backward" data-v="vx:-1">▼</button>
+      <button id="right" data-v="vy:-1">▶</button>
+    </section>
+    <section class="actions">
+      <button id="arm" disabled>Arm</button>
+      <button id="stop">STOP</button>
+      <button id="mode-home" disabled>Home Wi-Fi</button>
+      <button id="mode-car" disabled>Car Wi-Fi</button>
+    </section>
+  </main>
+  <script type="module" src="app.js?v=2"></script>
+</body>
+</html>
