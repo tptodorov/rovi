@@ -198,3 +198,15 @@ test('the landscape layout fits a phone held sideways without scrolling', async 
   expect(fit.video).toBeLessThanOrEqual(fit.h);
   expect(fit.stop).toBeLessThanOrEqual(fit.h);
 });
+
+test('buttons hold no selectable text: labels are generated content with an aria-label', async ({ page }) => {
+  await open(page);
+  const buttons = await page.evaluate(() => [...document.querySelectorAll('button')].map(b => ({
+    id: b.id, text: b.textContent.trim(), aria: b.getAttribute('aria-label'), shown: getComputedStyle(b, '::before').content })));
+  expect(buttons.length).toBeGreaterThanOrEqual(9);
+  for (const b of buttons) {
+    expect(b.text, `${b.id} has text`).toBe('');
+    expect(b.aria, `${b.id} aria-label`).toBeTruthy();
+    expect(b.shown, `${b.id} visible label`).not.toMatch(/^(none|normal)$/);
+  }
+});
