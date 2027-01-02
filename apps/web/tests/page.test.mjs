@@ -161,3 +161,40 @@ test('measures the ping round trip, shows it and reports it with the next ping',
   expect(rtt).toBeGreaterThanOrEqual(50);
   expect(rtt).toBeLessThan(1500);
 });
+
+test('nothing on the page can be selected, dragged or opened with a long press', async ({ page }) => {
+  await open(page);
+  const selected = await page.evaluate(() => { getSelection().selectAllChildren(document.body); return getSelection().toString(); });
+  expect(selected).toBe('');
+  const styles = await page.evaluate(() => [...document.querySelectorAll('button, #video')].map(e => {
+    const s = getComputedStyle(e); return { id: e.id, select: s.userSelect, events: s.pointerEvents };
+  }));
+  for (const s of styles.filter(s => s.id !== 'video')) expect(s.select, s.id).toBe('none');
+  expect(styles.find(s => s.id === 'video').events).toBe('none');  // no long-press image menu, no drag
+  const prevented = await page.evaluate(() => {
+    const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    document.getElementById('forward').dispatchEvent(e); return e.defaultPrevented;
+  });
+  expect(prevented).toBe(true);
+});
+
+test('the page never scrolls on a phone and the drive pad stays on screen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await open(page);
+  const fit = await page.evaluate(() => ({ scroll: document.documentElement.scrollHeight - innerHeight,
+    padBottom: document.querySelector('.pad').getBoundingClientRect().bottom, stopBottom: document.getElementById('stop').getBoundingClientRect().bottom, h: innerHeight }));
+  expect(fit.scroll).toBeLessThanOrEqual(0);
+  expect(fit.stopBottom).toBeLessThanOrEqual(fit.h);
+  expect(fit.padBottom).toBeLessThanOrEqual(fit.h);
+});
+
+test('the landscape layout fits a phone held sideways without scrolling', async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await open(page);
+  const fit = await page.evaluate(() => ({ scroll: document.documentElement.scrollHeight - innerHeight, w: document.documentElement.scrollWidth - innerWidth,
+    video: document.querySelector('.video').getBoundingClientRect().bottom, stop: document.getElementById('stop').getBoundingClientRect().bottom, h: innerHeight }));
+  expect(fit.scroll).toBeLessThanOrEqual(0);
+  expect(fit.w).toBeLessThanOrEqual(0);
+  expect(fit.video).toBeLessThanOrEqual(fit.h);
+  expect(fit.stop).toBeLessThanOrEqual(fit.h);
+});

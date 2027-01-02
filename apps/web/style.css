@@ -1,18 +1,43 @@
-:root { color-scheme: light dark; font-family: system-ui, sans-serif; --danger: #b42b38; }
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; --danger: #c62839; --ok: #1f9d55; --warn: #d98a00; --line: #8886; --panel: #8881; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; }
-main { max-width: 36rem; margin: auto; padding: 1rem; display: grid; gap: .75rem; }
-header { display: flex; justify-content: space-between; align-items: center; }
-h1 { margin: 0; font-size: 1.4rem; }
-button { font: inherit; min-height: 48px; border-radius: .6rem; border: 1px solid #8886; padding: 0 1rem; touch-action: none; user-select: none; }
-button:disabled { opacity: .5; }
-.video { position: relative; background: #000; aspect-ratio: 4 / 3; }
-.video img { width: 100%; height: 100%; object-fit: contain; display: block; }
+html, body { height: 100%; }
+/* A touch controller: nothing is selectable, no long-press menu, no tap flash, no double-tap zoom, no pull-to-refresh. */
+body { margin: 0; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+main { max-width: 42rem; margin: auto; height: 100dvh; display: grid; gap: .5rem; grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
+  padding: max(.5rem, env(safe-area-inset-top)) max(.6rem, env(safe-area-inset-right)) max(.5rem, env(safe-area-inset-bottom)) max(.6rem, env(safe-area-inset-left)); }
+header { display: flex; align-items: center; gap: .6rem; }
+h1 { margin: 0; font-size: 1.15rem; flex: 1; white-space: nowrap; }
+.who { font-size: .75rem; opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+button { font: inherit; min-height: 48px; border-radius: .7rem; border: 1px solid var(--line); background: var(--panel); color: inherit; padding: 0 1rem;
+  touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+button:active:not(:disabled) { filter: brightness(.85); }
+button:disabled { opacity: .45; }
+#connect { min-height: 40px; }
+.video { position: relative; background: #000; aspect-ratio: 4 / 3; border-radius: .6rem; overflow: hidden; max-height: 42dvh; justify-self: center; width: 100%; }
+.video img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; -webkit-user-drag: none; user-drag: none; }
 #no-video { position: absolute; inset: 0; display: grid; place-items: center; background: #000b; color: #fff; font-weight: 700; }
-#readout { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: .9rem; }
-.pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
-.pad button { min-height: 64px; font-size: 1.5rem; }
-.actions { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
-#stop { background: var(--danger); color: #fff; font-weight: 800; }
-.who { font-size: .85rem; color: #53685d; }
+#readout { display: flex; flex-wrap: wrap; gap: .15rem .8rem; font-size: .8rem; }
+#readout b { font-variant-numeric: tabular-nums; }
+#label { opacity: .7; }
+#message { margin: 0; min-height: 1.2em; font-size: .85rem; color: var(--danger); }
+.pad { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(2, minmax(56px, 1fr)); gap: .5rem; min-height: 0; }
+.pad button { font-size: 1.8rem; min-height: 0; }
+.actions { display: grid; grid-template-columns: 1fr 2fr; gap: .5rem; }
+#stop { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 800; font-size: 1.3rem; min-height: 64px; grid-column: 2; grid-row: 1; }
+#arm { grid-column: 1; grid-row: 1; min-height: 64px; font-weight: 700; }
+.actions #mode-home, .actions #mode-car { min-height: 40px; font-size: .8rem; grid-row: 2; }
+.actions #mode-home { grid-column: 1; }
+.actions #mode-car { grid-column: 2; }
+body[data-phase="connected"] #connect { opacity: .45; }
+/* Landscape phone: video on the left, controls on the right. */
+@media (orientation: landscape) and (max-height: 520px) {
+  main { max-width: none; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr) auto; column-gap: .75rem; }
+  header { grid-column: 1 / -1; }
+  .video { grid-column: 1; grid-row: 2 / 6; max-height: none; width: auto; height: calc(100dvh - 4.4rem); justify-self: start; align-self: start; }
+  #readout { grid-column: 2; grid-row: 2; }
+  #message { grid-column: 2; grid-row: 3; }
+  .pad { grid-column: 2; grid-row: 4; }
+  .actions { grid-column: 2; grid-row: 5; }
+}
