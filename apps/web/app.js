@@ -7,6 +7,8 @@ const down = new Set();
 let held = null;  // the one button currently driving
 
 const phase = p => { document.body.dataset.phase = p; refresh(); };
+// A touch controller: no long-press menu, no text selection, no image drag anywhere.
+for (const type of ['contextmenu', 'selectstart', 'dragstart']) document.addEventListener(type, e => e.preventDefault());
 const say = text => { $('message').textContent = text; };
 const sendCmd = msg => { if (cmd?.readyState === 'open') cmd.send(JSON.stringify(msg)); };
 const hold = createHold({

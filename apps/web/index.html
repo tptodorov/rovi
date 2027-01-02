@@ -2,19 +2,19 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <title>Rovi remote</title>
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body data-phase="disconnected">
   <main>
     <header>
-      <h1>Rovi remote</h1>
+      <h1>Rovi</h1>
       <span class="who" id="user" title="Signed in as"></span>
       <button id="connect">Connect</button>
     </header>
     <section class="video">
-      <img id="video" alt="Camera feed">
+      <img id="video" alt="Camera feed" draggable="false">
       <div id="no-video" hidden>No video</div>
     </section>
     <section id="readout" aria-live="polite">
@@ -43,6 +43,6 @@
       <button id="mode-car" disabled>Car Wi-Fi</button>
     </section>
   </main>
-  <script type="module" src="app.js?v=2"></script>
+  <script type="module" src="app.js?v=3"></script>
 </body>
 </html>
