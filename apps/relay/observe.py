@@ -202,7 +202,10 @@ class Driver:
     async def close(self):
         self.vec = (0.0, 0.0, 0.0)
         try:
-            self.command(t="stop")
+            try:
+                self.command(t="stop")
+            except Exception:
+                return  # the relay already ended the session (and stopped the car); nothing left to stop
             await asyncio.sleep(0.2)
         finally:
             self._tick.cancel()

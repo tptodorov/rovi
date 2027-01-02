@@ -1,6 +1,7 @@
+import asyncio
 import unittest
 
-from apps.relay.observe import motion_scores, onset_latency, release_latency, threshold, video_stats
+from apps.relay.observe import Driver, motion_scores, onset_latency, release_latency, threshold, video_stats
 
 
 class AnalysisTests(unittest.TestCase):
@@ -80,3 +81,25 @@ class VideoStatsTests(unittest.TestCase):
     def test_fewer_than_two_frames_has_no_gaps(self):
         self.assertEqual(video_stats([0.0], duration=1.0), {"fps": 1.0})
         self.assertEqual(video_stats([], duration=1.0), {"fps": 0.0})
+
+
+class ClosedSession(unittest.IsolatedAsyncioTestCase):
+    async def test_close_survives_a_session_the_relay_already_ended(self):
+        class DeadChannel:
+            def send(self, _):
+                raise RuntimeError("InvalidStateError: channel is not open")
+
+        class Pc:
+            closed = False
+            async def close(self):
+                self.closed = True
+
+        d = Driver("http://x", "me")
+        d.pc, d.cmd = Pc(), DeadChannel()
+        d._tick = asyncio.create_task(asyncio.sleep(60))
+        d._ping = asyncio.create_task(asyncio.sleep(60))
+        await d.close()  # must not raise
+        self.assertTrue(d.pc.closed)
+        await asyncio.sleep(0)  # let the cancellations land
+        self.assertTrue(d._tick.cancelled() or d._tick.done())
+        self.assertTrue(d._ping.cancelled() or d._ping.done())
