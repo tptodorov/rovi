@@ -22,13 +22,23 @@ QUIET_MIN = 0.4  # ...and at least this far above it (grey levels), so a still s
 SUSTAIN = 3      # motion is this many consecutive frames over the threshold; a lone glitch frame scores twice
 
 
+GRID = (6, 8)  # rows, cols: motion is scored per block so a small moving part isn't diluted by the still scene
+
+
 def motion_scores(frames):
-    """Mean absolute difference between each frame and the one before it (first frame scores 0)."""
+    """Largest per-block mean absolute difference between each frame and the one before it (first scores 0)."""
     import numpy as np
     out, prev = [], None
     for f in frames:
         a = np.asarray(f, dtype=np.int16)
-        out.append(0.0 if prev is None else float(np.abs(a - prev).mean()))
+        if prev is None:
+            out.append(0.0)
+        else:
+            d = np.abs(a - prev)
+            r, c = GRID
+            h, w = d.shape[0] // r * r, d.shape[1] // c * c
+            blocks = d[:h, :w].reshape(r, h // r, c, w // c).mean(axis=(1, 3))
+            out.append(float(blocks.max()))
         prev = a
     return out
 

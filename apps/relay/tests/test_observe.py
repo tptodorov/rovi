@@ -47,10 +47,17 @@ class AnalysisTests(unittest.TestCase):
         s = self.series(0.0, 99.0)
         self.assertIsNone(release_latency(s, t_stop=1.0, thr=1.0))
 
-    def test_motion_scores_are_the_mean_absolute_difference_between_consecutive_frames(self):
-        frames = [[0, 0, 0, 0], [0, 0, 0, 0], [4, 4, 0, 0]]
-        scores = motion_scores(frames)
-        self.assertEqual(scores, [0.0, 0.0, 2.0])
+    def test_motion_scores_of_a_uniform_change_is_its_size(self):
+        import numpy as np
+        a, b = np.zeros((48, 64)), np.full((48, 64), 4.0)
+        self.assertEqual(motion_scores([a, a, b]), [0.0, 0.0, 4.0])
+
+    def test_a_small_moving_patch_is_not_diluted_by_the_still_scene(self):
+        import numpy as np
+        a = np.zeros((48, 64))
+        b = a.copy()
+        b[8:16, 8:16] = 100.0  # 2% of the frame, one grid block
+        self.assertGreater(motion_scores([a, b])[1], 50.0)
 
 
 if __name__ == "__main__":
