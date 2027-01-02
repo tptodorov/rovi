@@ -1,6 +1,6 @@
 import unittest
 
-from apps.relay.observe import motion_scores, onset_latency, release_latency, threshold
+from apps.relay.observe import motion_scores, onset_latency, release_latency, threshold, video_stats
 
 
 class AnalysisTests(unittest.TestCase):
@@ -62,3 +62,21 @@ class AnalysisTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VideoStatsTests(unittest.TestCase):
+    def test_a_steady_stream_reports_its_rate_and_gaps(self):
+        stats = video_stats([i * 0.04 for i in range(26)], duration=1.0)
+        self.assertAlmostEqual(stats["fps"], 26.0)
+        self.assertAlmostEqual(stats["gap_p50_ms"], 40.0)
+        self.assertAlmostEqual(stats["gap_max_ms"], 40.0)
+
+    def test_one_stall_shows_in_the_tail_not_the_median(self):
+        times = [i * 0.04 for i in range(20)] + [0.76 + 0.3 + i * 0.04 for i in range(20)]
+        stats = video_stats(times, duration=2.0)
+        self.assertAlmostEqual(stats["gap_p50_ms"], 40.0)
+        self.assertAlmostEqual(stats["gap_max_ms"], 300.0)
+
+    def test_fewer_than_two_frames_has_no_gaps(self):
+        self.assertEqual(video_stats([0.0], duration=1.0), {"fps": 1.0})
+        self.assertEqual(video_stats([], duration=1.0), {"fps": 0.0})

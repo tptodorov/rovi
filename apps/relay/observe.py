@@ -5,6 +5,7 @@ turns frame-to-frame change into motion onset and release times after each comma
 stand (wheels off the ground): it sends short pulses at a low speed and always ends with STOP.
 
     nix-shell --run 'python3 -m apps.relay.observe pulse http://127.0.0.1:8080 --trials 8'
+    nix-shell --run 'python3 -m apps.relay.observe frames http://127.0.0.1:8080'   # video only, no motors
 
 `latency` means: command sent (this process) to the first received frame that shows motion. That includes the
 relay, the car, the motor spin-up, the camera exposure and frame delivery, but not the browser's own decode.
@@ -75,6 +76,16 @@ def percentiles(values):
     return f"n={len(v)} min={v[0]*1000:.0f} p50={pick(.5)*1000:.0f} p95={pick(.95)*1000:.0f} max={v[-1]*1000:.0f} ms"
 
 
+def video_stats(times, duration):
+    """Frame rate and frame-to-frame gaps (ms) of frames that arrived at `times` (seconds) over `duration`."""
+    stats = {"fps": len(times) / duration}
+    gaps = sorted((b - a) * 1000 for a, b in zip(times, times[1:]))
+    if gaps:
+        pick = lambda p: gaps[min(len(gaps) - 1, int(p * len(gaps)))]
+        stats.update(gap_p50_ms=pick(.5), gap_p90_ms=pick(.9), gap_p99_ms=pick(.99), gap_max_ms=gaps[-1])
+    return stats
+
+
 class Tap:
     """A VideoStore stand-in that keeps every frame with its arrival time."""
     max_frame_bytes = 10_000_000
@@ -99,6 +110,22 @@ async def watch(base, tap, stop, headers):
     async with aiohttp.ClientSession(headers=headers, timeout=aiohttp.ClientTimeout(total=None, sock_read=5)) as s:
         async with s.get(base + "/video") as r:
             await _frames(r.content, tap, lambda: int(time.monotonic() * 1000), lambda *_: None)
+
+
+async def frames(args):
+    """Watch `/video` for a while and report the frame rate, gaps and brightness. No motors, no session."""
+    tap = Tap()
+    task = asyncio.ensure_future(watch(args.base, tap, None, {"Tailscale-User-Login": args.login}))
+    await asyncio.sleep(args.seconds)
+    task.cancel()
+    times = [t for t, _ in tap.frames]
+    stats = video_stats(times, args.seconds)
+    line = f"fps={stats['fps']:.1f}"
+    if "gap_p50_ms" in stats:
+        line += " gap p50={gap_p50_ms:.0f} p90={gap_p90_ms:.0f} p99={gap_p99_ms:.0f} max={gap_max_ms:.0f} ms".format(**stats)
+    if tap.frames:
+        line += f" size={len(tap.frames[-1][1]) / 1000:.1f} KB luma={decode_gray(tap.frames[-1][1]).mean():.0f}"
+    print(line)
 
 
 class Driver:
@@ -295,6 +322,10 @@ def main(argv=None):
     q.add_argument("--gap", type=float, default=1.5, help="seconds between pulses")
     q.add_argument("--csv", help="write the motion series here")
     q.add_argument("--dump", help="save every frame (name: index_time_score.jpg) and marks.txt here")
+    f = sub.add_parser("frames", help="video health: frame rate, gaps and brightness of /video (no motors)")
+    f.add_argument("base", help="relay URL, e.g. http://127.0.0.1:8080")
+    f.add_argument("--login", default="todor@peychev.com")
+    f.add_argument("--seconds", type=float, default=8)
     e = sub.add_parser("echo", help="UDP echo round trips to the car, disarmed")
     e.add_argument("car", help="host:port, e.g. rovi-car.local:7777")
     e.add_argument("--count", type=int, default=200)
@@ -302,6 +333,8 @@ def main(argv=None):
     args = p.parse_args(argv)
     if args.what == "echo":
         echo_probe(args)
+    elif args.what == "frames":
+        asyncio.run(frames(args))
     else:
         asyncio.run(pulse(args))
 

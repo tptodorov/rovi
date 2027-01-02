@@ -68,3 +68,5 @@ nix-shell --run 'python3 -m apps.relay.observe pulse http://127.0.0.1:8080 --tri
 ```
 
 It reports video fps and gaps, the browser-side `cmd` ping, motion onset after each command and motion release after each stop. Pure analysis is unit-tested (`tests/test_observe.py`).
+
+`observe frames <relay-url> [--seconds 8]` checks the video alone (no motors, no session): frame rate, frame gaps and image brightness. The camera's frame period is bistable, about 40 ms or about 75 ms. Capture alone on the board (`/bench`, nothing streaming) shows the same slow mode, exposure and night mode do not change it, so it is not the network, the stream or the relay. Log `frames` over time to see when it flips.
