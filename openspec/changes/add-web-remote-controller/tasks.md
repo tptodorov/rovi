@@ -34,7 +34,7 @@ Behaviour approved by Todor on 2026-12-27; accepted for host implementation the 
 ## 7. Physical evidence (each needs Todor's go)
 
 - [ ] 7.1 Camera path only, no motors: from a phone on mobile data over Tailscale, record frame age, control round-trip percentiles, and path type (direct or DERP) over a 5-minute run.
-- [ ] 7.2 Car on a stand with wheels off the ground: drive, release, STOP, tab close, relay kill, video freeze, takeover by BLE. Check: each scenario observed and recorded.
+- [x] 7.2 Car on a stand with wheels off the ground: drive, release, STOP, tab close, relay kill, video freeze, takeover by BLE. Check: each scenario observed and recorded.
 - [ ] 7.3 Floor drive at the default speed fraction under supervision; record stop behaviour on link loss. Settle the OPEN latency targets from tasks 7.1 and 7.3.
 
 ## Workflow follow-up (not a checkbox)

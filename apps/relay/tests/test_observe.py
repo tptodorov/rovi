@@ -123,3 +123,21 @@ class StandVerdictTests(unittest.TestCase):
     def test_no_motion_before_the_trigger_means_the_run_proves_nothing(self):
         from apps.relay.stand import verdict
         self.assertEqual(verdict(motion_before=False, settle_s=0.1, limit_s=1.0)[0], "INVALID")
+
+
+class FreezeVerdictTests(unittest.TestCase):
+    def test_disarming_for_no_video_within_the_limit_passes(self):
+        from apps.relay.stand import freeze_verdict
+        self.assertEqual(freeze_verdict(1.139, "no-video", 1.5)[0], "PASS")
+
+    def test_disarming_too_late_fails(self):
+        from apps.relay.stand import freeze_verdict
+        self.assertEqual(freeze_verdict(2.4, "no-video", 1.5)[0], "FAIL")
+
+    def test_never_disarming_fails(self):
+        from apps.relay.stand import freeze_verdict
+        self.assertEqual(freeze_verdict(None, None, 1.5)[0], "FAIL")
+
+    def test_disarming_for_another_reason_does_not_prove_the_video_gate(self):
+        from apps.relay.stand import freeze_verdict
+        self.assertEqual(freeze_verdict(0.4, "stop", 1.5)[0], "FAIL")
