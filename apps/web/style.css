@@ -1,0 +1,18 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; --danger: #b42b38; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+main { max-width: 36rem; margin: auto; padding: 1rem; display: grid; gap: .75rem; }
+header { display: flex; justify-content: space-between; align-items: center; }
+h1 { margin: 0; font-size: 1.4rem; }
+button { font: inherit; min-height: 48px; border-radius: .6rem; border: 1px solid #8886; padding: 0 1rem; touch-action: none; user-select: none; }
+button:disabled { opacity: .5; }
+.video { position: relative; background: #000; aspect-ratio: 4 / 3; }
+.video img { width: 100%; height: 100%; object-fit: contain; display: block; }
+#no-video { position: absolute; inset: 0; display: grid; place-items: center; background: #000b; color: #fff; font-weight: 700; }
+#readout { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: .9rem; }
+.pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; }
+.pad button { min-height: 64px; font-size: 1.5rem; }
+.actions { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+#stop { background: var(--danger); color: #fff; font-weight: 800; }
+.who { font-size: .85rem; color: #53685d; }
