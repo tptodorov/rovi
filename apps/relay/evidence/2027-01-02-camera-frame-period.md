@@ -13,6 +13,18 @@ Relay on blackbox, camera board `rovi-cam` (OV5640, firmware `exp/camera-stream-
 | Sensor registers in fast and slow state (VTS 0x380e/f = 984, exposure 0x3501/2, gain 0x350a/b, extra lines 0x350c/d = 0) | Identical, so the sensor's own timing registers do not show the difference |
 | Laptop over the tailnet (direct path, 5 ms ping) | 13.5 fps, same as the camera: the earlier ~7 fps no longer reproduces |
 
-It flipped fast to slow by itself once while watched. The scene was dark (mean luma ~38 of 255) in every slow period seen today. Earlier notes (MILESTONE.md) saw fast frames in daylight and slow in the evening, so light is the lead suspect. Next: log `observe frames` over time with brightness, then test a lit scene.
+## Follow-up (same day, later)
 
-Effect on control: the slow mode adds about 35 ms on average to command-to-pixel latency (half of one extra frame period) and raises the release-to-still time by the same amount.
+The light theory was wrong. A two-hour log (frame rate and brightness every 20 s) showed about ten fast bursts of 20–40 s with the scene equally dark in both modes (mean luma 21–33), and a lit scene later stayed slow too.
+
+| Test | Result |
+| --- | --- |
+| Raw VSYNC interrupts counted in the camera driver (local diagnostic patch, reverted) | VSYNC rate equals the capture rate (14.2/s in slow mode). The sensor itself emits a frame every ~75 ms; the ESP is not dropping frames |
+| Same VSYNC rate with no stream client (relay stopped) | 12.2/s: independent of streaming and of the relay |
+| Boot state | random: a few boots came up fast (25/s) and turned slow within ~20 s, most came up slow |
+| Register dump in fast vs slow (0x3000–0x3040, 0x3500–0x3510, 0x3800–0x3830, 0x3a00–0x3a26, 0x3c00–0x3c10, 0x4000–0x4060, 0x4300–0x4310, 0x4400–0x4412, 0x4700–0x4740, 0x4800–0x4840, 0x5000–0x5010, 0x5300–0x5310) | Only 0x3c0f differs, and it is a counter-like status register of the flicker detector (it changes on every read) |
+| Re-lock kicks: xclk 12–26 MHz and back (8 sequences), sensor standby toggle (6×), banding and auto-detect bits, night mode | No effect |
+| xclk fixed at an integer divisor of 80 MHz (20, 16 MHz) | Still half rate (11 and 9 fps, nominal 21 and 17) |
+| Manual exposure and gain combinations | Rate jumps to 24–27 fps for a few seconds after a write, then falls back; a hold of 90 s at manual exposure 300 / auto gain alternated between 13 and 24 fps window by window |
+
+Conclusion: the sensor flips between its nominal frame rate and exactly half of it, and nothing settable through the camera driver (clock, exposure, gain, banding, night mode, standby) holds it at the nominal rate. Open: a sensor PLL or JPEG-output interaction that the register dump does not show. Practical effect is the ~35 ms average latency cost noted above; control latency otherwise is in the stand results (`2027-01-02-stand-scenarios.md`).
